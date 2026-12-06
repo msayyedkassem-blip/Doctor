@@ -14,10 +14,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import nodeCrypto from 'node:crypto';
 
-import { setDriver, runMigrations, q, insert, closeDb } from '../server/db.js';
+import { setDriver, runMigrations, q, insert, update, closeDb } from '../server/db.js';
 import { readMigrations } from '../server/db-node.js';
 import { installNodeCrypto } from '../server/lib/crypto-node.js';
 import { hashPassword, verifyPassword } from '../server/lib/crypto.js';
+import { can } from '../server/lib/auth.js';
 import { runSync, registerDevice, syncSummary } from '../server/lib/sync-client.js';
 import {
   retireProvisionalAdmin, canonicalUuid, stampLocalNumbers, applyChanges,
@@ -1424,5 +1425,78 @@ describe('a batch too heavy to send at once', () => {
       assert.equal(row.size, image.length, `${row.caption} arrived truncated`);
     }
     assert.ok(pulls >= 3, `six megabytes came across in ${pulls} pull(s); the cap did nothing`);
+  });
+});
+
+/**
+ * Changing somebody's role on the clinic, and having it mean something on
+ * the phone they are actually holding.
+ *
+ * Creating an account and having it travel is covered above. This is the
+ * other half, and the one a practice hits second: the person already exists
+ * on both devices, and what they are allowed to do changes. A staff row is a
+ * row like any other, so the change travels the way an edited patient does —
+ * but what has to arrive with it is not the text, it is the limit.
+ */
+describe('a role assigned on the clinic computer', () => {
+  test('reaches the phone and changes what that account may do there', async () => {
+    use('server');
+    const now = new Date().toISOString();
+    insert('users', {
+      name: 'Nadia at the desk', email: 'nadia@clinic.local',
+      password_hash: await hashPassword('desk-password'),
+      role: 'receptionist', restricted_to: '', color: '#773', active: 1,
+      created_at: now, updated_at: now,
+    });
+
+    setDriver(devices.get('phone'));
+    await runSync({ fetchImpl: bridgedFetch });
+
+    setDriver(devices.get('phone'));
+    const asMade = q.get("SELECT * FROM users WHERE email = 'nadia@clinic.local'");
+    assert.ok(asMade, 'the account never reached the phone');
+    assert.equal(can(asMade, 'reports:financial'), true,
+      'an ordinary receptionist should still read the practice figures');
+    assert.equal(can(asMade, 'payments:refund'), true);
+
+    // Now the clinic decides she should not see what the practice earns.
+    use('server');
+    const onClinic = q.get("SELECT id FROM users WHERE email = 'nadia@clinic.local'");
+    update('users', onClinic.id, {
+      restricted_to: 'no_books', updated_at: new Date().toISOString(),
+    });
+
+    setDriver(devices.get('phone'));
+    await runSync({ fetchImpl: bridgedFetch });
+
+    setDriver(devices.get('phone'));
+    const limited = q.get("SELECT * FROM users WHERE email = 'nadia@clinic.local'");
+    assert.equal(limited.restricted_to, 'no_books',
+      'the limit set on the computer never reached the phone');
+
+    // The point of the whole exercise: on her own phone, she is now stopped.
+    assert.equal(can(limited, 'reports:financial'), false,
+      'she can still read the practice figures on her phone');
+    assert.equal(can(limited, 'payments:refund'), false, 'she can still hand money back');
+    assert.equal(can(limited, 'expenses:read'), false);
+
+    // And still does the job she is there to do.
+    assert.equal(can(limited, 'appointments:write'), true);
+    assert.equal(can(limited, 'invoices:read'), true, 'she must still see who has not paid');
+    assert.equal(can(limited, 'payments:write'), true, 'she must still be able to take a payment');
+    assert.equal(can(limited, 'treatments:write'), true,
+      'she must still write up what treatment was done');
+
+    // Lifting it again travels just as well: a role is not a one-way door.
+    use('server');
+    update('users', onClinic.id, {
+      restricted_to: '', updated_at: new Date().toISOString(),
+    });
+    setDriver(devices.get('phone'));
+    await runSync({ fetchImpl: bridgedFetch });
+    setDriver(devices.get('phone'));
+    assert.equal(
+      can(q.get("SELECT * FROM users WHERE email = 'nadia@clinic.local'"), 'reports:financial'),
+      true, 'taking the limit off again did not reach the phone');
   });
 });
