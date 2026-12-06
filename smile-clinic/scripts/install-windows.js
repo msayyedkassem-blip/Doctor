@@ -135,6 +135,56 @@ export function launcherTargets(env = process.env) {
     .map((dir) => path.join(dir, 'Smile Clinic.cmd'));
 }
 
+/**
+ * The jobs a clinic does once in a while, in the Start menu under one name.
+ *
+ * Without this they are six files in app\\windows, which is a folder nobody
+ * should have to open — and the ones that matter are the ones you need on a
+ * bad day, when a password is lost or a backup has to go back.
+ */
+export const TOOLS = [
+  ['Back up the records', 'Back up the records.cmd'],
+  ['Restore from a backup', 'Restore from a backup.cmd'],
+  ['Reset a password', 'Reset a password.cmd'],
+  ['Stop starting with Windows', 'Stop running at startup.cmd'],
+];
+
+/**
+ * A .cmd that runs one of the files in the app's own windows folder.
+ *
+ * The path is spelt with backslashes rather than joined, so what comes out is
+ * the same wherever this runs. `call` is one of the places cmd can decide a
+ * forward slash begins a switch, and the folder it would be reading is
+ * "Program Files\Smile Clinic" — two spaces and no room for doubt.
+ */
+export function toolLauncher(root, file) {
+  const target = `${String(root).replace(/[\\/]+$/, '')}\\windows\\${file}`;
+  return [
+    '@echo off',
+    'rem  Made by the installer; safe to delete.',
+    `call "${target}" %*`,
+    '',
+  ].join('\r\n');
+}
+
+export function writeTools(root, env = process.env) {
+  const programs = env.APPDATA
+    && path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  if (!programs || !fs.existsSync(programs)) return null;
+
+  const folder = path.join(programs, 'Smile Clinic');
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'Smile Clinic.cmd'), launcher(root));
+    for (const [name, file] of TOOLS) {
+      fs.writeFileSync(path.join(folder, `${name}.cmd`), toolLauncher(root, file));
+    }
+    return folder;
+  } catch {
+    return null;
+  }
+}
+
 export function writeLaunchers(root, env = process.env) {
   const written = [];
   for (const target of launcherTargets(env)) {
@@ -153,8 +203,7 @@ async function run(argv = process.argv.slice(2)) {
   const port = Number(process.env.PORT || 4000);
 
   say();
-  say('  Smile Clinic — installing on this computer');
-  say('  ' + '-'.repeat(44));
+  say('  Installing Smile Clinic');
   say();
 
   if (!fs.existsSync(path.join(here, 'server', 'index.js'))) {
@@ -173,54 +222,42 @@ async function run(argv = process.argv.slice(2)) {
   const copyIt = !argv.includes('--here') && wanted && !alreadyInstalled(here, wanted);
 
   if (copyIt) {
-    say(`  Copying the app to ${wanted}`);
-    say('  (not Downloads — Windows can sweep that away, records and all)');
     try {
       const { upgraded, kept } = copyApp(here, wanted);
       root = wanted;
-      say(upgraded ? '  Updated the copy that was already there.' : '  Copied.');
-      if (kept.length) say(`  Left the existing records alone (${kept.join(', ')}).`);
+      say(upgraded ? '  Updated the copy already on this computer.' : '  Copied the app.');
+      if (kept.length) say('  Kept the records that were already here.');
     } catch (err) {
-      say();
-      say(`  The copy did not work: ${err.message}`);
-      say('  Carrying on from where the app is now.');
+      say(`  Could not copy it (${err.message}), carrying on from here.`);
       root = here;
     }
-  } else if (wanted && alreadyInstalled(here, wanted)) {
-    say('  Already installed here. Checking everything over.');
   }
-  say();
 
   // ---- the ways in --------------------------------------------------------
   const shortcuts = writeLaunchers(root);
-  if (shortcuts.length) {
-    say('  Put "Smile Clinic" on:');
-    for (const target of shortcuts) say(`    ${path.dirname(target)}`);
-  } else {
-    say('  To open it later, double-click "Start Smile Clinic" in '
-      + path.join(root, 'windows'));
-  }
+  if (shortcuts.length) say('  Put Smile Clinic on the Desktop.');
+  writeTools(root);
 
   try {
     enableAutostart({ root });
-    say('  It will start by itself whenever this computer is switched on.');
-  } catch (err) {
-    say(`  Could not set it to start by itself: ${err.message}`);
+    say('  It will start whenever this computer is switched on.');
+  } catch {
+    // Not being able to is worth no more than a line it never gets.
   }
-  say();
 
   // ---- start it ----------------------------------------------------------
   const already = await whatIsRunning(port);
   let firstRun = null;
+  let version = already && already.version;
   if (already) {
-    say(`  Already running — version ${already.version}.`);
+    say('  Already running.');
   } else {
-    say('  Starting it...');
+    say('  Starting it.');
     const logWas = (() => {
       try { return fs.statSync(path.join(root, 'logs', 'clinic.log')).size; } catch { return 0; }
     })();
     startServer({ root, port });
-    const version = await waitForHealth(port, 40);
+    version = await waitForHealth(port, 40);
     if (!version) {
       say();
       say('  It did not answer. The end of the log:');
@@ -233,33 +270,26 @@ async function run(argv = process.argv.slice(2)) {
       }
       return 1;
     }
-    say(`  Running — version ${version}.`);
     firstRun = firstRunNotice(logWas, root);
   }
-  say();
 
-  // ---- how to reach it ----------------------------------------------------
-  say('  ' + '='.repeat(56));
-  say(`  On this computer:   http://localhost:${port}`);
-  for (const found of localAddresses(port).addresses || []) {
-    say(`  On phones:          ${found.url}   (${found.label})`);
-  }
-  say('  ' + '='.repeat(56));
+  say(`  Done - version ${version}.`);
   say();
-  say('  To put the phones on this clinic: Settings → Devices → Add a device');
-  say('  here, then on each phone Settings → Clinic, and type that address');
-  say('  and the code.');
-  say();
-
   openBrowser(`http://localhost:${port}`);
 
+  // ---- how to reach it ----------------------------------------------------
+  say(`  On this computer    http://localhost:${port}`);
+  for (const found of localAddresses(port).addresses || []) {
+    say(`  On the phones       ${found.url}`);
+  }
+  say();
+
   if (firstRun) {
-    say('  ' + '='.repeat(56));
+    say('  ' + '-'.repeat(50));
     for (const line of firstRun.split('\n')) say('  ' + line.trim());
-    say('  ' + '='.repeat(56));
+    say('  ' + '-'.repeat(50));
     say();
-    say('  Write that password down before closing this window.');
-    say('  It is never shown again.');
+    say('  Write that password down. It is shown once.');
     say();
     return SHOW_AND_WAIT;
   }

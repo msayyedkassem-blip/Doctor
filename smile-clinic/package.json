@@ -19,6 +19,7 @@
     "reset-password": "node --no-warnings scripts/reset-password.js",
     "address": "node --no-warnings scripts/address.js",
     "build:local": "node --no-warnings scripts/build-local.js",
+    "package:windows": "node --no-warnings scripts/build-local.js && node --no-warnings scripts/package-windows.js",
     "i18n:check": "node --no-warnings scripts/i18n-keys.js",
     "licence:setup": "node --no-warnings scripts/licence.js setup",
     "licence": "node --no-warnings scripts/licence.js mint",

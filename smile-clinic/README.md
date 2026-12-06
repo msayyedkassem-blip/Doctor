@@ -200,8 +200,15 @@ Change it under the `⋯` menu next to your name in the sidebar.
 
 ### On Windows
 
-**Double-click `Install on Windows`** in the folder you unzipped. That is the
-whole of it. It will:
+Unzip the download. There are three things in it:
+
+```
+Install on Windows.cmd     the one thing to double-click
+Read me first.txt          twelve lines
+app\                       everything else, out of the way
+```
+
+**Double-click `Install on Windows`.** That is the whole of it. It will:
 
 - check this computer has a Node.js that can actually run the clinic, and
   offer to install one if not — that is the only thing the clinic needs
@@ -209,7 +216,9 @@ whole of it. It will:
 - copy the app to `%LOCALAPPDATA%\Smile Clinic`, out of Downloads, because
   Windows hands some archive openers a temporary copy and a clinic run from
   there loses its records without warning;
-- put **Smile Clinic** on the Desktop and in the Start menu;
+- put **Smile Clinic** on the Desktop, and a Start-menu folder holding the
+  jobs a clinic does on a bad day — back up, restore, reset a password — so
+  the app folder never has to be opened;
 - set it to start whenever the computer is switched on;
 - start it, open it in the browser, and print the address the phones need.
 
@@ -227,7 +236,7 @@ window open.** Write it down — it is shown once. (It is also in
 Running the installer again is an **upgrade**: the app is replaced, the
 records are not.
 
-Afterwards, the `windows` folder has the rest:
+Everything is also in `app\windows` if you prefer to go there:
 
 | Double-click | What it does |
 | --- | --- |
@@ -237,6 +246,17 @@ Afterwards, the `windows` folder has the rest:
 | **Back up the records** | Writes a dated copy into `backups`. Safe to run while people are using it. |
 | **Restore from a backup** | **Drag a backup file onto this one** and let go. Puts it back, or adopts a phone's records as the clinic. |
 | **Reset a password** | When nobody can sign in. |
+
+Build that zip with:
+
+```bash
+npm run package:windows        # -> dist/Smile Clinic X.Y.Z (Windows).zip
+```
+
+It ships only what a clinic runs. The test suite, the Android build, the
+Docker files, the dotfiles and this README stay behind, and records, logs and
+a licence key can never travel whatever else changes — there is a test that
+breaks if that guard is removed.
 
 There is no console window to keep open: the clinic runs in the background, and
 closing the browser does not stop it. **Stop running at startup** plus a restart

@@ -19,7 +19,11 @@ import {
 import { versionProblem, sqliteProblem } from '../scripts/node-ok.js';
 import {
   installFolder, alreadyInstalled, isInside, copyApp, launcher, launcherTargets,
+  writeTools, toolLauncher, TOOLS,
 } from '../scripts/install-windows.js';
+import {
+  stage, layout, zipName, SHIP, LEAVE_BEHIND,
+} from '../scripts/package-windows.js';
 
 /** A stand-in for a Windows profile, wherever this happens to be running. */
 function fakeWindows(name = 'Hiba') {
@@ -380,5 +384,143 @@ describe('the file somebody double-clicks to install it', () => {
 
   test('it waits before closing, so a message can be read', () => {
     assert.match(text, /^pause/m);
+  });
+});
+
+describe('the zip a clinic downloads', () => {
+  const staged = () => {
+    const into = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-zip-'));
+    return { into, top: stage(into) };
+  };
+
+  test('three things at the top, not eighteen', () => {
+    // The whole point: a dentist opening the folder sees one thing to click,
+    // one thing to read, and one folder to ignore. The repository's own top
+    // level has a Dockerfile, a test suite and four dotfiles in it.
+    const { top } = staged();
+    assert.deepEqual(fs.readdirSync(top).sort(),
+      ['Install on Windows.cmd', 'Read me first.txt', 'app']);
+  });
+
+  test('what the clinic needs is in there', () => {
+    const { top } = staged();
+    for (const needed of [
+      'app/server/index.js',
+      'app/public/index.html',
+      'app/scripts/install-windows.js',
+      'app/scripts/node-ok.js',
+      'app/windows/Start Smile Clinic.cmd',
+      // type:module and the version number both live here; without it every
+      // import in the app fails.
+      'app/package.json',
+      'app/LICENSE',
+    ]) {
+      assert.ok(fs.existsSync(path.join(top, needed)), `${needed} did not travel`);
+    }
+  });
+
+  test('and nothing a clinic has no use for', () => {
+    const { top } = staged();
+    for (const name of Object.keys(LEAVE_BEHIND)) {
+      assert.equal(fs.existsSync(path.join(top, 'app', name)), false,
+        `${name} travelled, and the reason it should not is: ${LEAVE_BEHIND[name]}`);
+      assert.equal(fs.existsSync(path.join(top, name)), false, `${name} is at the top level`);
+    }
+  });
+
+  test('records, logs and a licence key can never travel', () => {
+    // A working copy that has been used has all three sitting in it. Shipping
+    // somebody else's patients would be the worst bug in the project.
+    const into = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-zip-'));
+    const fake = path.join(into, 'checkout');
+    for (const dir of ['server', 'public', 'scripts', 'windows', 'data', 'logs', 'backups']) {
+      fs.mkdirSync(path.join(fake, dir), { recursive: true });
+      fs.writeFileSync(path.join(fake, dir, 'thing'), 'x');
+    }
+    fs.writeFileSync(path.join(fake, 'package.json'), '{"version":"9.9.9"}');
+    fs.writeFileSync(path.join(fake, 'LICENSE'), 'x');
+    fs.writeFileSync(path.join(fake, '.licence-key'), 'secret');
+    fs.writeFileSync(path.join(fake, 'Install on Windows.cmd'), '@echo off');
+
+    // Named in SHIP on purpose: the guard has to hold even if someone adds
+    // one of these to the list by accident.
+    const top = stage(into, fake, [...SHIP, 'data', 'logs', 'backups']);
+    for (const never of ['data', 'logs', 'backups', '.licence-key']) {
+      assert.equal(fs.existsSync(path.join(top, 'app', never)), false,
+        `${never} would have been shipped to a clinic`);
+    }
+  });
+
+  test('the file to read is readable on Windows', () => {
+    const { top } = staged();
+    const text = fs.readFileSync(path.join(top, 'Read me first.txt'), 'utf8');
+    assert.ok(text.split('\n').every((line) => line === '' || line.endsWith('\r')),
+      'Notepad shows a file with Unix endings as one unbroken line');
+    assert.match(text, /Install on Windows/, 'it must say what to double-click');
+    assert.match(text, /Extract All/, 'and what to do if they are still inside the zip');
+    assert.ok(text.split('\n').length < 30, 'nobody reads a long one');
+  });
+
+  test('the zip is named after the version in it', () => {
+    assert.match(zipName(), /^Smile Clinic \d+\.\d+\.\d+ \(Windows\)\.zip$/);
+  });
+
+  test('packaging fails loudly if something it needs has moved', () => {
+    const into = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-zip-'));
+    assert.throws(() => layout(into), /missing/);
+  });
+});
+
+describe('the Start menu it leaves behind', () => {
+  test('one folder with the jobs a clinic does on a bad day', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-tools-'));
+    const env = {
+      APPDATA: path.join(home, 'AppData', 'Roaming'),
+      USERPROFILE: home,
+    };
+    const programs = path.join(env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    fs.mkdirSync(programs, { recursive: true });
+
+    const folder = writeTools('C:\\Users\\Hiba\\AppData\\Local\\Smile Clinic', env);
+    assert.equal(folder, path.join(programs, 'Smile Clinic'));
+    assert.deepEqual(fs.readdirSync(folder).sort(), [
+      'Back up the records.cmd', 'Reset a password.cmd', 'Restore from a backup.cmd',
+      'Smile Clinic.cmd', 'Stop starting with Windows.cmd',
+    ]);
+  });
+
+  test('and every one of them runs a file the app really has', () => {
+    for (const [, file] of TOOLS) {
+      assert.ok(fs.existsSync(new URL(`../windows/${file}`, import.meta.url)),
+        `the Start menu would offer "${file}", which does not exist`);
+    }
+  });
+
+  test('a profile with no Start menu is not a failed install', () => {
+    assert.equal(writeTools('C:\\x', {}), null);
+  });
+
+  test('the tool launcher quotes a path with a space in it', () => {
+    const text = toolLauncher('C:\\Program Files\\Smile Clinic', 'Reset a password.cmd');
+    assert.match(text, /call "C:\\Program Files\\Smile Clinic\\windows\\Reset a password\.cmd"/);
+    assert.ok(text.split('\n').every((line) => line === '' || line.endsWith('\r')));
+  });
+});
+
+describe('finding the app from the installer', () => {
+  const text = fs.readFileSync(new URL('../Install on Windows.cmd', import.meta.url), 'utf8');
+
+  test('it looks in app\\ first, because that is where the zip puts it', () => {
+    assert.match(text, /set "APP=%~dp0app"/);
+    assert.match(text, /if exist "%APP%\\server\\index\.js" goto gotapp/);
+  });
+
+  test('and still works in a checkout, where the app is right there', () => {
+    assert.match(text, /set "APP=%~dp0\."/);
+  });
+
+  test('and says so plainly when it cannot find it at all', () => {
+    assert.match(text, /goto notheapp/);
+    assert.match(text, /^:notheapp/m);
   });
 });
