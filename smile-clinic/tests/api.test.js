@@ -62,6 +62,8 @@ const del = (url, opts) => call('DELETE', url, undefined, opts);
 
 const login = (email, password, as) =>
   post('/api/auth/login', { email, password }, { as });
+// The same helper under a name no test shadows with a local variable.
+const login2 = login;
 
 describe('health and auth', () => {
   test('health needs no session', async () => {
@@ -1472,7 +1474,23 @@ describe('getting back into a device nobody can sign in to', () => {
       });
       assert.equal(login.status, 200, 'the new password does not work');
     } finally {
+      configureRuntime({ standalone: true });
+      // Recovery deliberately signs every session out and changes the
+      // password. Put both back, or every suite after this one has no
+      // administrator to work as.
+      const done = await fetch(`${base}/api/auth/recover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+        body: JSON.stringify({ new_password: 'test12345' }),
+      }).catch(() => null);
+      if (!done || done.status !== 200) {
+        const { q } = await import('../server/db.js');
+        const { hashPassword } = await import('../server/lib/crypto.js');
+        q.run('UPDATE users SET password_hash = ? WHERE email = ?',
+          await hashPassword('test12345'), 'admin@test.local');
+      }
       configureRuntime({ standalone: was });
+      await login2('admin@test.local', 'test12345', 'admin');
     }
   });
 
@@ -1517,5 +1535,123 @@ describe('getting back into a device nobody can sign in to', () => {
     } finally {
       configureRuntime({ standalone: was });
     }
+  });
+});
+
+/**
+ * An account that runs the diary and sees nothing else.
+ *
+ * A clinic handing a phone to somebody at the desk wants them booking
+ * appointments and not reading what anybody owes. Hiding the figures in the
+ * page is not enough: they would still be sitting in the responses behind
+ * it, which is why most of this checks what the server sends rather than
+ * what the screen draws.
+ */
+describe('an account limited to appointments', () => {
+  let patientId;
+
+  before(async () => {
+    const made = await post('/api/patients', {
+      first_name: 'Nadia', last_name: 'Booking', phone: '03555777',
+    });
+    patientId = made.body.patient.id;
+
+    await post('/api/users', {
+      name: 'Diary Only', email: 'diary@test.local', password: 'diary12345',
+      role: 'receptionist', restricted_to: 'appointments',
+    });
+    await login('diary@test.local', 'diary12345', 'desk');
+  });
+
+  test('it is told plainly what it may do', async () => {
+    const me = await get('/api/auth/me', { as: 'desk' });
+    assert.equal(me.status, 200);
+    const allowed = me.body.permissions;
+    assert.ok(allowed.includes('appointments:write'), 'it must be able to book');
+    for (const forbidden of ['invoices:read', 'payments:read', 'payments:write',
+      'reports:read', 'expenses:read', 'clinical:read', 'treatments:read', 'stock:read']) {
+      assert.ok(!allowed.includes(forbidden), `it should not be offered ${forbidden}`);
+    }
+  });
+
+  test('it can run the diary', async () => {
+    // Which dentist the person is seeing: the desk has to be able to read
+    // the staff list to answer that, and does.
+    const staff = await get('/api/users', { as: 'desk' });
+    assert.equal(staff.status, 200, 'it cannot see who it is booking with');
+    const dentist = staff.body.users.find((u) => u.role === 'dentist')
+      || staff.body.users[0];
+
+    const booked = await post('/api/appointments', {
+      patient_id: patientId, dentist_id: dentist.id,
+      starts_at: '2026-12-20T10:00', ends_at: '2026-12-20T10:30',
+      status: 'scheduled',
+    }, { as: 'desk' });
+    assert.equal(booked.status, 201, JSON.stringify(booked.body));
+
+    const moved = await put(`/api/appointments/${booked.body.appointment.id}`, {
+      patient_id: patientId, dentist_id: dentist.id,
+      starts_at: '2026-12-20T11:00', ends_at: '2026-12-20T11:30',
+      status: 'scheduled',
+    }, { as: 'desk' });
+    assert.equal(moved.status, 200, 'it must be able to move an appointment');
+    assert.equal((await get('/api/appointments?from=2026-12-01&to=2026-12-31',
+      { as: 'desk' })).status, 200);
+  });
+
+  test('it can find and write down the person being booked', async () => {
+    assert.equal((await get('/api/patients', { as: 'desk' })).status, 200);
+    const added = await post('/api/patients',
+      { first_name: 'Walk', last_name: 'In' }, { as: 'desk' });
+    assert.equal(added.status, 201, 'it must be able to add somebody who phones up');
+  });
+
+  test('the money is not in what it is sent', async () => {
+    const list = await get('/api/patients', { as: 'desk' });
+    for (const p of list.body.patients) {
+      assert.equal(p.balance_cents, undefined,
+        `a balance reached an account that may not see one (${p.last_name})`);
+    }
+
+    const one = await get(`/api/patients/${patientId}`, { as: 'desk' });
+    assert.equal(one.body.patient.balance_cents, undefined);
+
+    const summary = await get(`/api/patients/${patientId}/summary`, { as: 'desk' });
+    assert.equal(summary.status, 200, 'it still needs the file to book sensibly');
+    assert.deepEqual(summary.body.invoices, [], 'invoices were sent');
+    assert.deepEqual(summary.body.payments, [], 'payments were sent');
+    assert.equal(summary.body.patient.balance_cents, undefined, 'a balance was sent');
+    assert.equal(summary.body.stats.billed_cents, undefined, 'the total billed was sent');
+    assert.equal(summary.body.stats.paid_cents, undefined, 'the total paid was sent');
+    assert.ok(Array.isArray(summary.body.appointments));
+  });
+
+  test('and everything else is refused outright', async () => {
+    for (const path of ['/api/invoices', '/api/payments', '/api/expenses',
+      '/api/stock', '/api/reports/financial', '/api/reports/receivables']) {
+      const res = await get(path, { as: 'desk' });
+      assert.equal(res.status, 403, `${path} was allowed (${res.status})`);
+    }
+  });
+
+  test('the clinical record is not its business either', async () => {
+    const summary = await get(`/api/patients/${patientId}/summary`, { as: 'desk' });
+    assert.deepEqual(summary.body.chart, [], 'the chart was sent anyway');
+    assert.deepEqual(summary.body.treatments, [], 'the treatments were sent anyway');
+  });
+
+  test('it cannot lift its own restriction', async () => {
+    const me = await get('/api/auth/me', { as: 'desk' });
+    const tried = await put(`/api/users/${me.body.user.id}`, {
+      name: 'Diary Only', email: 'diary@test.local',
+      role: 'admin', restricted_to: '',
+    }, { as: 'desk' });
+    assert.equal(tried.status, 403, 'it promoted itself to administrator');
+  });
+
+  test('an unrestricted account still sees the money', async () => {
+    const asAdmin = await get('/api/patients');
+    assert.ok(asAdmin.body.patients.every((p) => p.balance_cents !== undefined),
+      'the administrator stopped seeing balances');
   });
 });

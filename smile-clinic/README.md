@@ -802,6 +802,28 @@ wording everyone uses.
 The app refuses to remove or demote the last active administrator, so a clinic can
 never lock itself out. Disabling a user immediately invalidates their sessions.
 
+
+### Appointments only
+
+Any account can be limited to the diary: choose **Appointments only** where
+the role goes, under **Settings → Staff**. It is a restriction laid over the
+role rather than a fifth role, so it works on top of whichever one the person
+already has — including an administrator.
+
+Such an account can book, move and cancel appointments, find a patient or
+write down somebody who has just phoned, see which dentist is free, and send
+an appointment reminder. That is the whole list.
+
+It cannot see **any** money. Not the balance column on the patients list, not
+the figures on a patient's file, not the billing tab, and not the dashboard —
+which is the screen everybody lands on, and which otherwise shows the day's
+takings, what is outstanding, the month's cash flow and the latest payments.
+It also cannot read the clinical record, the treatments, the reports or the
+stock cupboard, and it cannot lift its own restriction.
+
+The figures are **left out of what the server sends**, not hidden by the page.
+A column the page declines to draw still has the numbers sitting behind it in
+the response; this does not.
 ---
 
 ## How the money works

@@ -1,6 +1,6 @@
 import { q, insert, update } from '../db.js';
 import { json } from '../lib/http.js';
-import { requirePermission } from '../lib/auth.js';
+import { requirePermission, can } from '../lib/auth.js';
 import { str, date, email, pagination, bool } from '../lib/validate.js';
 import { notFound } from '../lib/errors.js';
 import { logAction } from '../lib/audit.js';
@@ -32,8 +32,11 @@ export default function register(router) {
     );
     const total = q.get(`SELECT COUNT(*) AS n FROM patients WHERE ${clause}`, ...params).n;
 
+    const money = seesMoney(ctx.user);
     json(ctx.res, 200, {
-      patients: rows.map((p) => ({ ...p, balance_cents: patientBalance(p.id) })),
+      patients: rows.map((p) => (money
+        ? { ...p, balance_cents: patientBalance(p.id) }
+        : p)),
       total, page, limit,
     });
   });
@@ -41,7 +44,11 @@ export default function register(router) {
   router.get('/api/patients/:id', async (ctx) => {
     requirePermission(ctx.user, 'patients:read');
     const patient = getPatient(ctx.params.id);
-    json(ctx.res, 200, { patient: { ...patient, balance_cents: patientBalance(patient.id) } });
+    json(ctx.res, 200, {
+      patient: seesMoney(ctx.user)
+        ? { ...patient, balance_cents: patientBalance(patient.id) }
+        : patient,
+    });
   });
 
   router.post('/api/patients', async (ctx) => {
@@ -112,19 +119,36 @@ export default function register(router) {
 
     const chart = q.all('SELECT * FROM tooth_chart WHERE patient_id = ? ORDER BY tooth', id);
 
+    // Somebody who may not see the money is not sent it. Hiding a column in
+    // the page would leave the figures sitting in the response behind it,
+    // which is not the same thing as not showing them.
+    const money = seesMoney(ctx.user);
     json(ctx.res, 200, {
-      patient: { ...patient, balance_cents: patientBalance(id) },
-      appointments, treatments, invoices, payments, chart,
+      patient: money ? { ...patient, balance_cents: patientBalance(id) } : patient,
+      appointments,
+      treatments: can(ctx.user, 'treatments:read') ? treatments : [],
+      invoices: money ? invoices : [],
+      payments: money ? payments : [],
+      chart: can(ctx.user, 'clinical:read') ? chart : [],
       stats: {
         visits: appointments.filter((a) => a.status === 'completed').length,
         no_shows: appointments.filter((a) => a.status === 'no_show').length,
-        planned_treatments: treatments.filter((t) => t.status === 'planned').length,
-        billed_cents: invoices.filter((i) => i.status !== 'void' && i.status !== 'draft')
-          .reduce((s, i) => s + i.total_cents, 0),
-        paid_cents: netPaid(payments),
+        ...(can(ctx.user, 'treatments:read') ? {
+          planned_treatments: treatments.filter((t) => t.status === 'planned').length,
+        } : {}),
+        ...(money ? {
+          billed_cents: invoices.filter((i) => i.status !== 'void' && i.status !== 'draft')
+            .reduce((s, i) => s + i.total_cents, 0),
+          paid_cents: netPaid(payments),
+        } : {}),
       },
     });
   });
+}
+
+/** Whether this account is allowed to know what anybody owes. */
+function seesMoney(user) {
+  return can(user, 'invoices:read');
 }
 
 export function getPatient(id) {

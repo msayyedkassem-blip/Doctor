@@ -32,7 +32,7 @@ export default function register(router) {
     const { token, expires } = await createSession(user.id, ctx.req.headers['user-agent']);
     logAction(user, 'login', 'user', user.id);
     ctx.res.setHeader('Set-Cookie', sessionCookie(token, expires));
-    json(ctx.res, 200, { user: publicUser(user), permissions: permissionsFor(user.role) });
+    json(ctx.res, 200, { user: publicUser(user), permissions: permissionsFor(user) });
   }, { public: true });
 
   router.post('/api/auth/logout', async (ctx) => {
@@ -46,7 +46,7 @@ export default function register(router) {
     const { id, name, email: address, role, color } = ctx.user;
     json(ctx.res, 200, {
       user: { id, name, email: address, role, color },
-      permissions: permissionsFor(ctx.user.role),
+      permissions: permissionsFor(ctx.user),
     });
   });
 
@@ -183,7 +183,13 @@ export function describeDevice(agent) {
 }
 
 export function publicUser(u) {
-  return { id: u.id, name: u.name, email: u.email, role: u.role, color: u.color, active: !!u.active };
+  return {
+    id: u.id, name: u.name, email: u.email, role: u.role, color: u.color,
+    active: !!u.active,
+    // So the staff list can say which accounts are limited, and the form can
+    // show the restriction already on one.
+    restricted_to: u.restricted_to || '',
+  };
 }
 
 /** The account a device falls back to: its administrator. */

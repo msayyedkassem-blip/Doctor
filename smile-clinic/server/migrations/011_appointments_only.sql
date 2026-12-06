@@ -1,0 +1,16 @@
+-- An account that runs the diary and sees nothing else.
+--
+-- The existing "receptionist" is a full front desk: it takes payments, reads
+-- clinical notes and opens the reports. A clinic that wants to hand a phone
+-- to somebody who books appointments and nothing more had no way to say so.
+--
+-- This is a restriction laid over whatever the account already is, rather
+-- than a fifth role. The role list is a CHECK constraint and SQLite cannot
+-- alter one; rebuilding the table would mean dropping the table that nearly
+-- every other one points at, which fails inside the transaction a migration
+-- runs in and is not a thing to attempt on a clinic's only copy of its
+-- records. A column costs nothing and composes with every role.
+--
+-- Empty means no restriction. 'appointments' means the diary, the people in
+-- it, and nothing further.
+ALTER TABLE users ADD COLUMN restricted_to TEXT NOT NULL DEFAULT '';

@@ -75,13 +75,17 @@ export default async function patients(ctx) {
         { title: t('Phone'), render: (p) => p.phone || '—' },
         { title: t('Insurance'), render: (p) =>
           el('span', { class: 'small' }, p.insurance_provider || '—') },
-        { title: t('Balance'), class: 'num', render: (p) => el('span', {
-          class: 'strong',
-          style: { color: p.balance_cents > 0 ? 'var(--danger)' : 'var(--text-muted)' },
-        }, p.balance_cents > 0 ? money(p.balance_cents) : '—') },
+        // An account that may not see the money is not sent any, so there is
+        // nothing to put in this column and no column to put it in.
+        can('invoices:read')
+          ? { title: t('Balance'), class: 'num', render: (p) => el('span', {
+            class: 'strong',
+            style: { color: p.balance_cents > 0 ? 'var(--danger)' : 'var(--text-muted)' },
+          }, p.balance_cents > 0 ? money(p.balance_cents) : '—') }
+          : null,
         { title: t('Added'), class: 'num', render: (p) =>
           el('span', { class: 'small faint' }, fmtDate(p.created_at)) },
-      ], data.patients, {
+      ].filter(Boolean), data.patients, {
         onRowClick: (p) => ctx.navigate(`#/patients/${p.id}`),
         empty: filters.q ? 'No patient matches that search.' : 'No patients yet.',
       })),

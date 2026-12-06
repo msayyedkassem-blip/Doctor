@@ -622,7 +622,8 @@ async function usersTab(reload) {
           !u.active ? el('span', { class: 'badge', text: t('Disabled') }) : null,
         ]) },
         { title: t('Email'), render: (u) => el('span', { class: 'small' }, u.email) },
-        { title: t('Role'), render: (u) => el('span', { class: 'badge badge-accent', text: u.role }) },
+        { title: t('Role'), render: (u) => el('span', { class: 'badge badge-accent',
+          text: u.restricted_to === 'appointments' ? t('appointments only') : u.role }) },
         { title: '', class: 'num', render: (u) => (editable
           ? el('button', {
             class: 'btn btn-sm', text: t('Reset password'),
@@ -643,6 +644,9 @@ async function usersTab(reload) {
         { role: 'dentist', summary: 'Patients, schedule, odontogram and treatments. Reads billing.' },
         { role: 'receptionist', summary: 'Patients, schedule, invoices and payments. No clinical edits.' },
         { role: 'accountant', summary: 'Invoices, payments, expenses and reports. Reads patients.' },
+        { role: 'appointments only',
+          summary: 'The diary and the people in it, and nothing else. '
+            + 'No balances, no invoices, no clinical notes, no reports.' },
       ])),
     ]),
   ]);
@@ -656,12 +660,18 @@ function userDialog({ user, onSaved }) {
       field('Email', input('email', { type: 'email', required: true, value: user?.email || '' })),
     ]),
     el('div', { class: 'field-row-3' }, [
+      // "Appointments only" is a restriction rather than a fifth role, but
+      // to whoever is making the account it is simply what this person does,
+      // so it belongs in the same list.
       field('Role', select('role', [
         { value: 'admin', label: t('Administrator') },
         { value: 'dentist', label: t('Dentist') },
         { value: 'receptionist', label: t('Receptionist') },
         { value: 'accountant', label: t('Accountant') },
-      ], user?.role || 'receptionist')),
+        { value: 'appointments', label: t('Appointments only') },
+      ], user?.restricted_to === 'appointments'
+        ? 'appointments'
+        : (user?.role || 'receptionist'))),
       field('Calendar colour', input('color', { type: 'color', value: user?.color || '#2f7d8c' })),
       field('Phone', input('phone', { value: user?.phone || '' })),
     ]),
@@ -675,8 +685,15 @@ function userDialog({ user, onSaved }) {
   ]);
 
   onSubmit(form, async (data) => {
-    if (editing) await api.updateUser(user.id, data);
-    else await api.createUser(data);
+    // The list offers "Appointments only" where a role goes, because that is
+    // how whoever is making the account thinks of it. Underneath it is a
+    // restriction laid over an ordinary front-desk account.
+    const payload = data.role === 'appointments'
+      ? { ...data, role: 'receptionist', restricted_to: 'appointments' }
+      : { ...data, restricted_to: '' };
+
+    if (editing) await api.updateUser(user.id, payload);
+    else await api.createUser(payload);
     await refreshLookups();
     closeModal();
     toast(editing ? 'User updated' : 'User created', 'success');

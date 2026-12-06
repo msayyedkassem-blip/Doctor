@@ -31,7 +31,8 @@ export async function destroySession(token) {
 export async function userFromToken(token) {
   if (!token) return null;
   const row = q.get(
-    `SELECT s.token_hash, s.expires_at, u.id, u.name, u.email, u.role, u.color, u.active
+    `SELECT s.token_hash, s.expires_at, u.id, u.name, u.email, u.role, u.color,
+            u.active, u.restricted_to
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?`,
     await tokenHash(token),
@@ -68,6 +69,9 @@ export async function userFromToken(token) {
     email: row.email,
     role: row.role,
     color: row.color,
+    // Without this every permission check sees an unrestricted account: the
+    // restriction is read from the signed-in user, not looked up again.
+    restricted_to: row.restricted_to || '',
     // Set only when the window moved, so the caller knows to tell the browser
     // too: a cookie that expires on its original date would sign the device
     // out regardless of what the server now thinks.
@@ -119,8 +123,30 @@ const PERMISSIONS = {
   ],
 };
 
+/**
+ * What an account restricted to the diary may touch.
+ *
+ * Booking somebody in needs more than the appointment itself: you have to
+ * find the person, or write them down if they have never been before, say
+ * what they are coming for and which dentist they are seeing, and send them
+ * a reminder. That is the whole list. Money, clinical notes, treatments,
+ * the reports and the stock cupboard are not on it, and neither is anything
+ * that would let the restriction be lifted from inside the app.
+ */
+const APPOINTMENTS_ONLY = new Set([
+  'appointments:read', 'appointments:write', 'appointments:delete',
+  'patients:read', 'patients:write',
+  'procedures:read', 'users:read',
+  'messages:read', 'messages:write',
+]);
+
 export function can(user, permission) {
   if (!user) return false;
+  // A restriction is applied before the role, and applies to an administrator
+  // exactly as it does to anybody else.
+  if (user.restricted_to === 'appointments' && !APPOINTMENTS_ONLY.has(permission)) {
+    return false;
+  }
   const granted = PERMISSIONS[user.role] || [];
   if (granted.includes('*')) return true;
   const [resource] = permission.split(':');
@@ -138,6 +164,21 @@ export function requirePermission(user, permission) {
   return user;
 }
 
-export function permissionsFor(role) {
-  return PERMISSIONS[role] || [];
+/**
+ * What to tell the app this account may do.
+ *
+ * Takes the whole account, not just the role, so a restricted one is
+ * described as restricted — otherwise the screen would offer buttons that
+ * the server then refuses, which reads as the app being broken.
+ */
+export function permissionsFor(user) {
+  const role = typeof user === 'string' ? user : user?.role;
+  const granted = PERMISSIONS[role] || [];
+  const restricted = typeof user === 'object' && user?.restricted_to === 'appointments';
+  if (!restricted) return granted;
+  // Spelled out rather than starred: the app is told exactly what is left.
+  return [...APPOINTMENTS_ONLY].filter((permission) =>
+    granted.includes('*')
+    || granted.includes(permission)
+    || granted.includes(`${permission.split(':')[0]}:*`));
 }

@@ -22,18 +22,24 @@ export default async function dashboard(ctx) {
       : null,
   );
 
-  const kpis = el('div', { class: 'grid grid-4' }, [
-    statCard('Collected today', money(k.collected_today_cents),
+  // An account that may not read an invoice is sent no figures, so the two
+  // money cards have nothing to show and are not drawn.
+  const seesMoney = can('invoices:read');
+  const cards = [
+    seesMoney ? statCard('Collected today', money(k.collected_today_cents),
       t('{amount} this month', { amount: money(k.collected_month_cents) }),
-      k.collected_today_cents > 0 ? 'pos' : ''),
-    statCard('Outstanding', money(k.outstanding_cents),
+      k.collected_today_cents > 0 ? 'pos' : '') : null,
+    seesMoney ? statCard('Outstanding', money(k.outstanding_cents),
       t('{n} unpaid invoices', { n: k.unpaid_invoices }),
-      k.outstanding_cents > 0 ? 'neg' : ''),
+      k.outstanding_cents > 0 ? 'neg' : '') : null,
     statCard('Appointments today', String(k.appointments_today),
       t('{n} in the next 7 days', { n: k.appointments_week })),
     statCard('Active patients', String(k.patients_total),
-      t('{n} planned treatments', { n: k.planned_treatments })),
-  ]);
+      k.planned_treatments === undefined
+        ? ''
+        : t('{n} planned treatments', { n: k.planned_treatments })),
+  ].filter(Boolean);
+  const kpis = el('div', { class: `grid grid-${cards.length}` }, cards);
 
   const schedule = el('div', { class: 'card' }, [
     el('div', { class: 'card-head' }, [
@@ -115,6 +121,13 @@ export default async function dashboard(ctx) {
       ]),
     ]),
   ]);
+
+  // Whoever may not read an invoice gets the diary and nothing beside it.
+  // The cards above are already filtered; these three are the whole of the
+  // clinic's money on one screen, so they go entirely.
+  if (!seesMoney) {
+    return el('div', { class: 'stack' }, [kpis, schedule]);
+  }
 
   return el('div', { class: 'stack' }, [
     kpis,

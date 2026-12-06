@@ -383,6 +383,8 @@ export const AR = {
   '{n} KB': '{n} كيلوبايت',
   '↓ Save a backup file': '↓ حفظ نسخة احتياطية',
   'Backup saved': 'تم حفظ النسخة الاحتياطية',
+  'Appointments only': 'المواعيد فقط',
+  'appointments only': 'المواعيد فقط',
   'No computer? Pass a file instead': 'لا يوجد حاسوب؟ مرّر ملفاً بدلاً من ذلك',
   'Two phones cannot join each other directly. Instead, make a file of what changed here, send it however you like — WhatsApp, a cable — and open it on the other phone. Do the same the other way round and both are up to date. Records are merged, never replaced.':
     'لا يمكن لهاتفين الارتباط ببعضهما مباشرة. بدلاً من ذلك، أنشئ ملفاً بما تغيّر هنا، وأرسله بالطريقة التي تناسبك — واتساب أو كابل — ثم افتحه على الهاتف الآخر. كرّر العملية بالاتجاه المعاكس فيصبح الجهازان محدّثين. تُدمج السجلات ولا تُستبدل أبداً.',

@@ -76,6 +76,9 @@ async function readUser(body, { requirePassword }) {
     color: str(body, 'color', { max: 20, fallback: '#2f7d8c' }),
     phone: str(body, 'phone', { max: 40 }),
     active: bool(body, 'active', true) ? 1 : 0,
+    // A restriction laid over the role: '' for none, 'appointments' for an
+    // account that runs the diary and sees nothing else.
+    restricted_to: oneOf(body, 'restricted_to', ['', 'appointments'], { fallback: '' }) || '',
   };
   const password = str(body, 'password', { required: requirePassword, min: 8, max: 200 });
   if (password) data.password_hash = await hashPassword(password);

@@ -1,6 +1,6 @@
 import { q } from '../db.js';
 import { json, text } from '../lib/http.js';
-import { requirePermission } from '../lib/auth.js';
+import { requirePermission, can } from '../lib/auth.js';
 import { badRequest } from '../lib/errors.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -48,14 +48,24 @@ export default function register(router) {
                       FROM payments GROUP BY invoice_id) paid ON paid.invoice_id = i.id
         WHERE i.status IN ('issued','partial')`).n;
 
+    // The dashboard is the first screen anybody lands on, and it is the one
+    // place the day's takings, the outstanding total, the cashflow and the
+    // latest payments all sit together. An account that may not read an
+    // invoice is sent the diary and the counts, and none of the rest.
+    const money = can(ctx.user, 'invoices:read');
+
     json(ctx.res, 200, {
       date: day,
       appointments: todaysAppointments,
       kpis: {
-        collected_today_cents: collected(day, day),
-        collected_month_cents: collected(monthStart, day),
-        expenses_month_cents: spent(monthStart, day),
-        outstanding_cents: outstanding,
+        ...(money ? {
+          collected_today_cents: collected(day, day),
+          collected_month_cents: collected(monthStart, day),
+          expenses_month_cents: spent(monthStart, day),
+          outstanding_cents: outstanding,
+          unpaid_invoices: q.get(
+            `SELECT COUNT(*) AS n FROM invoices WHERE status IN ('issued','partial')`).n,
+        } : {}),
         patients_total: q.get('SELECT COUNT(*) AS n FROM patients WHERE archived = 0').n,
         appointments_today: todaysAppointments.length,
         appointments_week: q.get(
@@ -63,18 +73,18 @@ export default function register(router) {
             WHERE starts_at >= ? AND starts_at <= ?
               AND status NOT IN ('cancelled','no_show')`,
           `${day}T00:00`, `${addDays(day, 7)}T23:59`).n,
-        unpaid_invoices: q.get(
-          `SELECT COUNT(*) AS n FROM invoices WHERE status IN ('issued','partial')`).n,
-        planned_treatments: q.get(
-          `SELECT COUNT(*) AS n FROM treatments WHERE status = 'planned'`).n,
+        ...(can(ctx.user, 'treatments:read') ? {
+          planned_treatments: q.get(
+            `SELECT COUNT(*) AS n FROM treatments WHERE status = 'planned'`).n,
+        } : {}),
       },
-      recent_payments: q.all(
+      recent_payments: money ? q.all(
         `SELECT p.*, pa.first_name || ' ' || pa.last_name AS patient_name, i.number AS invoice_number
            FROM payments p
            JOIN patients pa ON pa.id = p.patient_id
            LEFT JOIN invoices i ON i.id = p.invoice_id
-          ORDER BY p.created_at DESC LIMIT 8`),
-      revenue_series: revenueSeries(addDays(day, -29), day),
+          ORDER BY p.created_at DESC LIMIT 8`) : [],
+      revenue_series: money ? revenueSeries(addDays(day, -29), day) : [],
     });
   });
 

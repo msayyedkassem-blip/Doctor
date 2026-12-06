@@ -42,5 +42,9 @@ export const MIGRATIONS = [
   {
     "name": "010_file_sync.sql",
     "sql": "-- Exchanging changes as a file, for a clinic with no computer.\n--\n-- Two phones with no machine between them cannot join one another: a phone's\n-- address changes whenever it reconnects, and Android stops background\n-- listeners to save battery. So instead one phone writes what has changed\n-- into a file, the file travels however the clinic likes — WhatsApp, a cable,\n-- Bluetooth — and the other phone merges it in. The same merge as any other\n-- sync, carried by hand.\n--\n-- Only the high-water mark is needed. The outbox on a device that has never\n-- joined a clinic is never cleared, so it already holds every change the\n-- device has ever made; remembering how far the last file reached is enough\n-- to make the next one carry only what has happened since.\nALTER TABLE sync_state ADD COLUMN last_exported_id INTEGER NOT NULL DEFAULT 0;\n"
+  },
+  {
+    "name": "011_appointments_only.sql",
+    "sql": "-- An account that runs the diary and sees nothing else.\n--\n-- The existing \"receptionist\" is a full front desk: it takes payments, reads\n-- clinical notes and opens the reports. A clinic that wants to hand a phone\n-- to somebody who books appointments and nothing more had no way to say so.\n--\n-- This is a restriction laid over whatever the account already is, rather\n-- than a fifth role. The role list is a CHECK constraint and SQLite cannot\n-- alter one; rebuilding the table would mean dropping the table that nearly\n-- every other one points at, which fails inside the transaction a migration\n-- runs in and is not a thing to attempt on a clinic's only copy of its\n-- records. A column costs nothing and composes with every role.\n--\n-- Empty means no restriction. 'appointments' means the diary, the people in\n-- it, and nothing further.\nALTER TABLE users ADD COLUMN restricted_to TEXT NOT NULL DEFAULT '';\n"
   }
 ];

@@ -62,7 +62,8 @@ export default async function patientView(ctx) {
   const TABS = [
     { id: 'overview', label: t('Overview') },
     { id: 'chart', label: t('Odontogram'), permission: 'clinical:read' },
-    { id: 'treatments', label: t('Treatments ({n})', { n: data.treatments.length }) },
+    { id: 'treatments', label: t('Treatments ({n})', { n: data.treatments.length }),
+      permission: 'treatments:read' },
     { id: 'appointments', label: t('Visits ({n})', { n: data.appointments.length }) },
     { id: 'images', label: t('Images'), permission: 'clinical:read' },
     { id: 'prescriptions', label: t('Prescriptions'), permission: 'clinical:read' },
@@ -136,14 +137,20 @@ function overviewTab(data, ctx) {
     .filter((a) => ['scheduled', 'confirmed', 'arrived'].includes(a.status))
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
+  // An account limited to the diary is sent no figures at all, so there is
+  // nothing to put on these cards — and a card reading "$0.00" would be a
+  // worse answer than no card.
+  const money_ = can('invoices:read');
+  const clinical = can('treatments:read');
+
   return el('div', { class: 'stack' }, [
-    el('div', { class: 'grid grid-4' }, [
-      stat('Outstanding', money(p.balance_cents), p.balance_cents > 0 ? 'neg' : ''),
-      stat('Paid to date', money(data.stats.paid_cents), 'pos'),
+    el('div', { class: `grid grid-${2 + (money_ ? 2 : 0) - (clinical ? 0 : 1)}` }, [
+      money_ ? stat('Outstanding', money(p.balance_cents), p.balance_cents > 0 ? 'neg' : '') : null,
+      money_ ? stat('Paid to date', money(data.stats.paid_cents), 'pos') : null,
       stat('Visits', String(data.stats.visits),
         data.stats.no_shows ? `${data.stats.no_shows} no-show` : ''),
-      stat('Planned work', String(data.stats.planned_treatments)),
-    ]),
+      clinical ? stat('Planned work', String(data.stats.planned_treatments)) : null,
+    ].filter(Boolean)),
     el('div', { class: 'grid grid-2' }, [
       el('div', { class: 'card' }, [
         el('div', { class: 'card-head' }, [el('h2', { text: t('Details') })]),
