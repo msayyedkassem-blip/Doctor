@@ -35,6 +35,7 @@ import {
   installBrowserDriver, exportDatabase, importDatabase, databaseSize,
 } from './sqlite-driver.js';
 import { installBrowserCrypto } from './crypto-browser.js';
+import { configureRuntime } from '../../shared/lib/runtime.js';
 import { LICENCE_PUBLIC_KEY } from './licence-key.js';
 import { setLicencePublicKey } from '../../shared/lib/licence.js';
 import { licenceState, startTrial } from '../../shared/lib/licence-state.js';
@@ -53,7 +54,7 @@ router.get('/api/health', async (ctx) => {
 
 /** Endpoints that must answer even when the app is read-only. */
 const ALWAYS_ALLOWED = new Set([
-  '/api/auth/login', '/api/auth/logout', '/api/licence',
+  '/api/auth/login', '/api/auth/logout', '/api/licence', '/api/auth/recover',
 ]);
 
 /** A stand-in for Node's ServerResponse, capturing what a handler writes. */
@@ -79,6 +80,9 @@ let ready = null;
 
 async function boot() {
   installBrowserCrypto();
+  // This copy is the device. It is what allows a way back in when the
+  // password is lost, which a server on a clinic network must never offer.
+  configureRuntime({ standalone: true });
   await installBrowserDriver();
   setLicencePublicKey(LICENCE_PUBLIC_KEY || null);
   // A phone used on its own gets its own trial; one that joins a clinic takes

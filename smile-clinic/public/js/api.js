@@ -82,6 +82,8 @@ export const api = {
   logout: () => request('POST', '/api/auth/logout', {}),
   me: () => request('GET', '/api/auth/me'),
   changePassword: (body) => request('POST', '/api/auth/password', body),
+  canRecover: () => request('GET', '/api/auth/recover'),
+  recover: (newPassword) => request('POST', '/api/auth/recover', { new_password: newPassword }),
 
   // dashboard + reports
   dashboard: (params) => request('GET', `/api/dashboard${qs(params)}`),

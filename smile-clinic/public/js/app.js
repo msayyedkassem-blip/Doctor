@@ -106,6 +106,13 @@ function renderLogin() {
     await route();
   });
 
+  // Offered only where it can actually work: on a device holding the only
+  // copy of its records. The server decides, not the screen.
+  const stuck = el('div', { class: 'login-stuck' });
+  api.canRecover()
+    .then((state) => { if (state.possible) stuck.append(recoverLink(state.email)); })
+    .catch(() => { /* an older clinic computer has no such endpoint */ });
+
   clear(root).append(el('div', { class: 'login-page' }, [
     el('div', { class: 'login-card' }, [
       el('div', { class: 'login-head' }, [
@@ -113,7 +120,7 @@ function renderLogin() {
         el('h1', { text: t('Smile Clinic') }),
         el('div', { class: 'muted small', text: t('Dental practice management') }),
       ]),
-      el('div', { class: 'card' }, [el('div', { class: 'card-body' }, form)]),
+      el('div', { class: 'card' }, [el('div', { class: 'card-body' }, [form, stuck])]),
       el('div', { class: 'lang-row' }, LANGUAGES.map((l) => el('button', {
         type: 'button',
         class: `btn btn-ghost btn-sm${l.code === currentLanguage() ? ' active' : ''}`,
@@ -125,6 +132,59 @@ function renderLogin() {
         'Other roles: <code>front-desk@</code>, <code>lucas@</code>, <code>accounts@clinic.local</code>' }),
     ]),
   ]));
+}
+
+/**
+ * A way back in for somebody shut out of their own records.
+ *
+ * Only ever shown on a device that holds the only copy of them, where the
+ * alternative is losing every patient file it has. What it costs is said
+ * plainly rather than buried: anybody holding this device can do this.
+ */
+function recoverLink(address) {
+  return el('button', {
+    class: 'btn btn-ghost btn-sm btn-block', type: 'button',
+    text: t('I cannot sign in'),
+    onClick: () => {
+      const form = el('form', {}, [
+        el('p', { text: t('This device holds its own records, and there is no other '
+          + 'way into them. You can set a new password for {email} here.',
+        { email: address }) }),
+        el('p', { class: 'small muted', text: t('Anybody holding this device can do '
+          + 'this. If that matters for where it is kept, run the clinic on a '
+          + 'computer instead and join this device to it.') }),
+        field('New password', input('new_password', {
+          type: 'password', required: true, minlength: 8,
+          autocomplete: 'new-password' })),
+        field('Type it again', input('again', {
+          type: 'password', required: true, minlength: 8,
+          autocomplete: 'new-password' })),
+      ]);
+
+      onSubmit(form, async (data) => {
+        if (data.new_password !== data.again) {
+          toast(t('Those two are not the same.'), 'error');
+          return;
+        }
+        const res = await api.recover(data.new_password);
+        closeModal();
+        toast(t('Password set. Sign in as {email}.', { email: res.email }), 'success');
+        renderLogin();
+      });
+
+      modal({
+        title: t('Set a new password'),
+        body: form,
+        footer: [
+          el('button', { class: 'btn', text: t('Cancel'), onClick: () => closeModal() }),
+          el('button', {
+            class: 'btn btn-primary', text: t('Set the password'),
+            onClick: () => form.requestSubmit(),
+          }),
+        ],
+      });
+    },
+  });
 }
 
 /**

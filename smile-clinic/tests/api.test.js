@@ -1409,3 +1409,113 @@ describe('prescribing', () => {
     assert.equal(res.status, 403);
   });
 });
+
+/**
+ * The way back into a device whose password is lost.
+ *
+ * The whole value of this is in where it is refused. A clinic server is
+ * reachable by everyone on the clinic's network, so an unauthenticated reset
+ * there would hand the records to anyone who can see the Wi-Fi; a phone that
+ * has joined a clinic carries that clinic's real accounts, and a reset would
+ * travel to every other device at the next sync. It is allowed in exactly one
+ * place: a device holding the only copy of its own records, where refusing
+ * protects nothing and costs a practice every file it has.
+ */
+describe('getting back into a device nobody can sign in to', () => {
+  test('a clinic server refuses, and says where to do it instead', async () => {
+    const asked = await fetch(`${base}/api/auth/recover`, {
+      headers: { 'X-Clinic-Request': '1' },
+    });
+    const state = await asked.json();
+    assert.equal(state.possible, false, 'a server must never offer this');
+    assert.equal(state.reason, 'server');
+    assert.match(state.message, /reset-password/);
+
+    const tried = await fetch(`${base}/api/auth/recover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+      body: JSON.stringify({ new_password: 'takeover12345' }),
+    });
+    assert.equal(tried.status, 403, 'a server let an unauthenticated reset through');
+
+    // And the administrator's password is untouched.
+    const login = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+      body: JSON.stringify({ email: 'admin@test.local', password: 'takeover12345' }),
+    });
+    assert.equal(login.status, 401, 'the password was changed by an outsider');
+  });
+
+  test('a device holding its own records can set a new password', async () => {
+    const { runtime, configureRuntime } = await import('../server/lib/runtime.js');
+    const was = runtime.standalone;
+    configureRuntime({ standalone: true });
+    try {
+      const asked = await fetch(`${base}/api/auth/recover`, {
+        headers: { 'X-Clinic-Request': '1' },
+      });
+      const state = await asked.json();
+      assert.equal(state.possible, true, `expected a way in, got ${JSON.stringify(state)}`);
+
+      const done = await fetch(`${base}/api/auth/recover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+        body: JSON.stringify({ new_password: 'locked-out-again' }),
+      });
+      assert.equal(done.status, 200);
+
+      const login = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+        body: JSON.stringify({ email: 'admin@test.local', password: 'locked-out-again' }),
+      });
+      assert.equal(login.status, 200, 'the new password does not work');
+    } finally {
+      configureRuntime({ standalone: was });
+    }
+  });
+
+  test('a device that has joined a clinic is sent to the clinic computer', async () => {
+    const { runtime, configureRuntime } = await import('../server/lib/runtime.js');
+    const { q } = await import('../server/db.js');
+    const was = runtime.standalone;
+    configureRuntime({ standalone: true });
+    q.run("UPDATE sync_state SET device_token = 'joined-to-something' WHERE id = 1");
+    try {
+      const asked = await fetch(`${base}/api/auth/recover`, {
+        headers: { 'X-Clinic-Request': '1' },
+      });
+      const state = await asked.json();
+      assert.equal(state.possible, false,
+        'a joined device would push the new password to the whole clinic');
+      assert.equal(state.reason, 'joined');
+
+      const tried = await fetch(`${base}/api/auth/recover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+        body: JSON.stringify({ new_password: 'should-not-work' }),
+      });
+      assert.equal(tried.status, 403);
+    } finally {
+      q.run("UPDATE sync_state SET device_token = '' WHERE id = 1");
+      configureRuntime({ standalone: was });
+    }
+  });
+
+  test('a short password is refused even here', async () => {
+    const { runtime, configureRuntime } = await import('../server/lib/runtime.js');
+    const was = runtime.standalone;
+    configureRuntime({ standalone: true });
+    try {
+      const tried = await fetch(`${base}/api/auth/recover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Clinic-Request': '1' },
+        body: JSON.stringify({ new_password: 'short' }),
+      });
+      assert.equal(tried.status, 400);
+    } finally {
+      configureRuntime({ standalone: was });
+    }
+  });
+});

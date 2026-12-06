@@ -383,6 +383,17 @@ export const AR = {
   '{n} KB': '{n} كيلوبايت',
   '↓ Save a backup file': '↓ حفظ نسخة احتياطية',
   'Backup saved': 'تم حفظ النسخة الاحتياطية',
+  'I cannot sign in': 'لا أستطيع تسجيل الدخول',
+  'Set a new password': 'تعيين كلمة مرور جديدة',
+  'Set the password': 'تعيين كلمة المرور',
+  'Type it again': 'أعد كتابتها',
+  'Those two are not the same.': 'الكلمتان غير متطابقتين.',
+  'Password set. Sign in as {email}.':
+    'تم تعيين كلمة المرور. سجّل الدخول باسم {email}.',
+  'This device holds its own records, and there is no other way into them. You can set a new password for {email} here.':
+    'يحتفظ هذا الجهاز بسجلاته الخاصة، ولا طريق آخر إليها. يمكنك تعيين كلمة مرور جديدة لـ {email} من هنا.',
+  'Anybody holding this device can do this. If that matters for where it is kept, run the clinic on a computer instead and join this device to it.':
+    'أي شخص يحمل هذا الجهاز يستطيع فعل ذلك. إذا كان هذا يهمّ في مكان حفظه، شغّل العيادة على حاسوب بدلاً من ذلك واربط هذا الجهاز به.',
   'Try again': 'حاول مرة أخرى',
   '↑ Restore a backup file': '↑ استعادة نسخة احتياطية',
   'Restore this backup?': 'استعادة هذه النسخة الاحتياطية؟',

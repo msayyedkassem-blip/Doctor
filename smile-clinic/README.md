@@ -35,6 +35,7 @@ That's the whole installation. `npm start` runs plain Node — there is no
 - [WhatsApp messaging](#whatsapp-messaging)
 - [The front desk assistant](#the-front-desk-assistant)
 - [Keeping devices in step](#keeping-devices-in-step)
+- [Nobody can sign in](#nobody-can-sign-in)
 - [Roles and permissions](#roles-and-permissions)
 - [How the money works](#how-the-money-works)
 - [Configuration](#configuration)
@@ -703,6 +704,49 @@ deliberate limit, not a missing feature.
 
 ---
 
+## Nobody can sign in
+
+There is no "forgot your password" email, because there is no email: a clinic
+runs this on its own computer, with no account anywhere and often no internet.
+So there are two ways back in, and which one applies depends on where the
+records actually live.
+
+**On a computer** — the clinic's own machine:
+
+```bash
+npm run reset-password                        # lists the accounts, asks which
+npm run reset-password -- admin@clinic.local  # or name it
+```
+
+On Windows, double-click **Reset a password** in the `windows` folder. It
+changes one password and touches no record. Whoever can run it already has the
+database file in their hands, so refusing them would guard nothing.
+
+**On a phone or tablet holding its own records**, the sign-in screen offers
+**"I cannot sign in"**, which sets a new administrator password on the spot.
+It is offered in exactly one situation, and refused everywhere else:
+
+| Where | Can it reset itself? | Why |
+| --- | --- | --- |
+| A device that has never joined a clinic | **Yes** | The records are on it and nowhere else. Whoever holds it already has them, and refusing costs a practice every file it has. |
+| A device that has joined a clinic | No | Its staff accounts belong to the clinic, and a reset here would travel to every other device at the next sync. Reset it on the computer. |
+| A clinic computer | No | It is reachable by everyone on the clinic's network, where holding a device proves nothing. Use the command above. |
+
+The app says which of these applies rather than simply refusing. Every reset is
+written to the audit log.
+
+> A phone that resets its own sign-in is a real trade: anyone holding the
+> device can do it. The app says so in the dialog. If that matters for where
+> the phone is kept, run the clinic on a computer and join the phone to it —
+> which moves the reset to the computer, where only staff can reach it.
+
+**One password worth knowing:** a phone running on its own creates
+`admin@clinic.local` with the password `changeme` and never shows it to
+anybody. If a device has been signed in since the day it was set up, that is
+probably still its password.
+
+---
+
 ## Roles and permissions
 
 Permissions are enforced on the server, on every request — hiding a button in the
@@ -927,6 +971,7 @@ scripts/
   tidy-up.js          consolidates them into one, backing up first
   install-mac.sh      auto-start on macOS via launchd
   licence.js          minting and checking licence keys
+  reset-password.js   the way back in when nobody can sign in
 tests/
   unit.test.js        money, validation, permissions, scheduling maths
   tooth.test.js       the tooth drawings, including the root-canal marking

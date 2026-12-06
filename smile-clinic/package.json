@@ -1,6 +1,6 @@
 {
   "name": "smile-clinic",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "description": "Free, self-hosted dental clinic management: patients, odontogram, appointments, invoicing, payments and expenses. Zero dependencies.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -16,6 +16,7 @@
     "reset": "node --no-warnings server/seed.js --reset",
     "backup": "node --no-warnings scripts/backup.js",
     "restore": "node --no-warnings scripts/restore.js",
+    "reset-password": "node --no-warnings scripts/reset-password.js",
     "address": "node --no-warnings scripts/address.js",
     "build:local": "node --no-warnings scripts/build-local.js",
     "i18n:check": "node --no-warnings scripts/i18n-keys.js",

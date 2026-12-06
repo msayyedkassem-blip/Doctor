@@ -4,9 +4,10 @@ import {
   verifyPassword, hashPassword, createSession, destroySession,
   sessionCookie, clearCookie, permissionsFor, requireAuth, needsRehash,
 } from '../lib/auth.js';
-import { badRequest, unauthorized } from '../lib/errors.js';
+import { badRequest, unauthorized, forbidden } from '../lib/errors.js';
 import { str, email } from '../lib/validate.js';
 import { logAction } from '../lib/audit.js';
+import { runtime } from '../lib/runtime.js';
 
 export default function register(router) {
   router.post('/api/auth/login', async (ctx) => {
@@ -85,6 +86,62 @@ export default function register(router) {
     json(ctx.res, 200, { ok: true, removed: removed?.changes ?? 1 });
   });
 
+  /**
+   * Says whether the password can be set again from here, and why not.
+   *
+   * Asked by the sign-in screen so it only offers a way back in where one
+   * genuinely exists.
+   */
+  router.get('/api/auth/recover', async (ctx) => {
+    json(ctx.res, 200, recoverable());
+  }, { public: true });
+
+  /**
+   * The way back into a device that holds the only copy of its records.
+   *
+   * There is no password reset email in this app, because there is no email:
+   * a clinic runs it on its own hardware, with no account anywhere, often
+   * with no internet. Without this, one forgotten password ends a practice's
+   * access to every record it has, permanently — and a session lapses on its
+   * own after a month, so forgetting is not even required.
+   *
+   * It is allowed in exactly one situation: this copy is running inside the
+   * device itself, and that device has never joined a clinic. Then the
+   * records are on the device and nowhere else, whoever is holding it
+   * already has them, and refusing protects nothing while costing everything.
+   *
+   * It is refused everywhere else, and the distinction is the whole point:
+   *
+   *   - A clinic server is reachable by everyone on the clinic's network,
+   *     where holding a device proves nothing at all. Its passwords are
+   *     reset at the machine, with `npm run reset-password`.
+   *   - A phone that has joined a clinic carries the clinic's real staff
+   *     accounts, and resetting one here would push that change to every
+   *     other device at the next sync. That reset belongs on the computer.
+   */
+  router.post('/api/auth/recover', async (ctx) => {
+    const state = recoverable();
+    if (!state.possible) {
+      logAction(null, 'recover_refused', 'user', null, { why: state.reason });
+      throw forbidden(state.message);
+    }
+
+    const next = str(ctx.body, 'new_password', { required: true, min: 8, max: 200 });
+    const account = adminAccount();
+    if (!account) throw badRequest('There is no administrator account on this device.');
+
+    update('users', account.id, {
+      password_hash: await hashPassword(next),
+      active: 1,
+      updated_at: new Date().toISOString(),
+    });
+    // Whatever was signed in before is not signed in now.
+    q.run('DELETE FROM sessions WHERE user_id = ?', account.id);
+    logAction(null, 'password_recovered', 'user', account.id, { email: account.email });
+
+    json(ctx.res, 200, { ok: true, email: account.email });
+  }, { public: true });
+
   router.post('/api/auth/password', async (ctx) => {
     requireAuth(ctx.user);
     const current = str(ctx.body, 'current_password', { required: true, max: 200 });
@@ -127,4 +184,40 @@ export function describeDevice(agent) {
 
 export function publicUser(u) {
   return { id: u.id, name: u.name, email: u.email, role: u.role, color: u.color, active: !!u.active };
+}
+
+/** The account a device falls back to: its administrator. */
+function adminAccount() {
+  return q.get(
+    `SELECT id, email FROM users
+      WHERE role = 'admin' AND deleted = 0
+      ORDER BY active DESC, id LIMIT 1`);
+}
+
+/** Whether this copy may set its own administrator's password, and why not. */
+function recoverable() {
+  if (!runtime.standalone) {
+    return {
+      possible: false,
+      reason: 'server',
+      message: 'This clinic runs on a computer. Reset the password there, '
+        + 'with "npm run reset-password" — or, on Windows, "Reset a password" '
+        + 'in the windows folder.',
+    };
+  }
+  const joined = q.get('SELECT device_token FROM sync_state WHERE id = 1')?.device_token;
+  if (joined) {
+    return {
+      possible: false,
+      reason: 'joined',
+      message: 'This device is part of a clinic, and its staff accounts belong '
+        + 'to that clinic. Reset the password on the clinic computer; this '
+        + 'device will pick it up at the next sync.',
+    };
+  }
+  const account = adminAccount();
+  if (!account) {
+    return { possible: false, reason: 'none', message: 'There is no administrator account here.' };
+  }
+  return { possible: true, email: account.email };
 }

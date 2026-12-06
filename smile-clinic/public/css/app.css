@@ -364,6 +364,9 @@ tbody tr.clickable:hover { background: var(--surface-2); }
 .login-card { width: 100%; max-width: 380px; }
 .login-head { text-align: center; margin-bottom: 22px; }
 .login-head .brand-mark { width: 46px; height: 46px; font-size: 24px; margin: 0 auto 12px; border-radius: 13px; }
+/* Below the sign-in form, and quiet: it is the last resort, not an option. */
+.login-stuck:not(:empty) { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+
 .demo-hint {
   margin-top: 16px; padding: 11px 13px;
   background: var(--surface-2); border: 1px solid var(--border);
