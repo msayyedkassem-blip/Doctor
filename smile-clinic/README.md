@@ -640,6 +640,39 @@ refuses to run over a database that already has patients unless you add
 `clinic.db.replaced-<date>`. On a phone the same thing is a button:
 Settings → "↑ Restore a backup file".
 
+### No computer at all: passing a file
+
+Two phones cannot join one another. A phone's address changes whenever it
+reconnects to Wi-Fi, and Android stops background listeners to save battery,
+so neither can reliably be the server for the other. For a clinic with no
+computer, the same exchange is carried by hand.
+
+On a device that has not joined a clinic, **Settings → Clinic** offers:
+
+| Button | What it does |
+| --- | --- |
+| **↓ Make a file** | Writes everything that has changed since the last one. Send it however you like — WhatsApp, Bluetooth, a cable. |
+| **↑ Open a file from another phone** | Merges one in. |
+| **Make a file of everything** | The lot, for a phone being set up or when a file went missing. |
+
+Do it in both directions and both phones are up to date.
+
+**Records are merged, not replaced.** The file goes through exactly the
+machinery a network sync goes through: the later edit wins, references are
+translated into each device's own numbering, and two phones that both invented
+patient `P-0001` are settled and reported rather than one quietly overwriting
+the other. That is the difference between this and restoring a backup, which
+replaces a device's records wholesale.
+
+A file is safe to merge **more than once** — the second time changes nothing —
+and safe to lose: make another. It also works between phones that are nowhere
+near each other, which joining never will.
+
+> A device that already syncs over the network does not offer this, and
+> refuses the file if asked. Its outbox empties as the clinic accepts each
+> batch, so a file built from it would carry almost nothing — and its records
+> are already travelling anyway.
+
 ### Which device should be the clinic
 
 One device has to be the one the others join. It is whichever one is **switched
@@ -657,6 +690,9 @@ than a phone.
 offline, but it does not listen for other devices: a phone's address changes
 whenever it reconnects to Wi-Fi, and Android stops background listeners to save
 battery. So "sync my phone with the clinic phone" means one of these:
+
+- **Pass a file between them**, as above — no computer, no network, and it
+  works between phones in different cities.
 
 - **Run the clinic on a computer.** Install the zip on a Windows PC or a Mac at
   the clinic, join both phones to it, and the two phones agree through it. They
@@ -934,6 +970,7 @@ server/
     audit.js          audit log writer
     errors.js         typed HTTP errors
   routes/             one module per resource
+    file-sync.js      changes carried between phones as a file
 public/
   index.html          app shell
   manifest.webmanifest  makes it installable on phones

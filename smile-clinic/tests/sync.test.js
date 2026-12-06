@@ -1081,3 +1081,170 @@ describe('a device used alone before the clinic existed', () => {
   });
 });
 
+
+/**
+ * Two phones and no computer, passing a file between them.
+ *
+ * A clinic with no machine to act as the server has nothing for its phones
+ * to join. This is the same exchange carried by hand: one device writes what
+ * has changed, the file travels however the clinic likes, and the other
+ * merges it. Merged, not replaced — which is the whole difference between
+ * this and restoring a backup over the top of somebody's work.
+ */
+describe('two phones with nothing between them', () => {
+  let houseCall;
+  let deskPhone;
+
+  const serve = async (name, method, path, body) => {
+    setDriver(devices.get(name));
+    const { Router } = await import('../server/lib/http.js');
+    const register = (await import('../server/routes/file-sync.js')).default;
+    const router = new Router();
+    register(router);
+    const matched = router.match(method, path);
+    assert.ok(matched, `no route for ${method} ${path}`);
+
+    let status = 200;
+    let payload = null;
+    const res = {
+      setHeader() {},
+      writeHead(code) { status = code; },
+      end(text) { payload = text ? JSON.parse(text) : null; },
+    };
+    const user = q.get("SELECT * FROM users WHERE role = 'admin' AND active = 1 LIMIT 1");
+    try {
+      await matched.route.handler({
+        req: { method, headers: {} },
+        res,
+        user: { ...user, permissions: ['*'] },
+        params: matched.params,
+        query: new URLSearchParams(),
+        body: body || {},
+      });
+    } catch (err) {
+      return { status: err.status || 500, body: { error: err.message } };
+    }
+    return { status, body: payload };
+  };
+
+  before(async () => {
+    houseCall = makeDevice('house-call');
+    deskPhone = makeDevice('desk-phone');
+    const now = new Date().toISOString();
+
+    for (const name of ['house-call', 'desk-phone']) {
+      setDriver(devices.get(name));
+      insert('users', {
+        name: 'Clinic Administrator', email: 'admin@clinic.local',
+        password_hash: await hashPassword('changeme'),
+        role: 'admin', color: '#111', active: 1, created_at: now, updated_at: now,
+      });
+    }
+
+    // Each phone sees a different patient, on the same morning.
+    setDriver(devices.get('house-call'));
+    q.run("UPDATE sync_state SET device_code = 'H' WHERE id = 1");
+    insert('patients', {
+      code: 'P-H-0001', first_name: 'سمير', last_name: 'الخوري', phone: '03100100',
+      archived: 0, created_at: now, updated_at: now,
+    });
+
+    setDriver(devices.get('desk-phone'));
+    q.run("UPDATE sync_state SET device_code = 'D' WHERE id = 1");
+    insert('patients', {
+      code: 'P-D-0001', first_name: 'رنا', last_name: 'الأسمر', phone: '03200200',
+      archived: 0, created_at: now, updated_at: now,
+    });
+  });
+
+  test('a file carries what one phone has done', async () => {
+    const made = await serve('house-call', 'POST', '/api/sync/file/export', {});
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    assert.equal(made.body.format, 'smile-clinic/changes');
+    assert.ok(made.body.changes.length >= 2, 'the patient and the account should be in it');
+    assert.equal(made.body.from.device_code, 'H');
+  });
+
+  test('the other phone merges it, keeping its own', async () => {
+    const made = await serve('house-call', 'POST', '/api/sync/file/export', { all: true });
+    const got = await serve('desk-phone', 'POST', '/api/sync/file/import',
+      { bundle: made.body });
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.ok(got.body.applied > 0, 'nothing was merged');
+
+    setDriver(devices.get('desk-phone'));
+    assert.ok(q.get("SELECT id FROM patients WHERE last_name = 'الخوري'"),
+      'the other phone’s patient did not arrive');
+    assert.ok(q.get("SELECT id FROM patients WHERE last_name = 'الأسمر'"),
+      'merging threw away this phone’s own patient');
+  });
+
+  test('and the exchange goes back the other way', async () => {
+    const made = await serve('desk-phone', 'POST', '/api/sync/file/export', { all: true });
+    const got = await serve('house-call', 'POST', '/api/sync/file/import',
+      { bundle: made.body });
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+
+    setDriver(devices.get('house-call'));
+    for (const last of ['الخوري', 'الأسمر']) {
+      assert.ok(q.get('SELECT id FROM patients WHERE last_name = ?', last),
+        `${last} is missing after the exchange`);
+    }
+  });
+
+  test('the next file carries only what happened since', async () => {
+    setDriver(devices.get('house-call'));
+    const now = new Date().toISOString();
+    insert('patients', {
+      code: 'P-H-0002', first_name: 'جورج', last_name: 'نصار',
+      archived: 0, created_at: now, updated_at: now,
+    });
+
+    const made = await serve('house-call', 'POST', '/api/sync/file/export', {});
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    assert.equal(made.body.changes.length, 1, 'it should carry one new patient, not the lot');
+    assert.equal(made.body.changes[0].payload.last_name, 'نصار');
+  });
+
+  test('a file applied twice changes nothing the second time', async () => {
+    const made = await serve('house-call', 'POST', '/api/sync/file/export', { all: true });
+    await serve('desk-phone', 'POST', '/api/sync/file/import', { bundle: made.body });
+    setDriver(devices.get('desk-phone'));
+    const before = q.get('SELECT COUNT(*) AS n FROM patients').n;
+    await serve('desk-phone', 'POST', '/api/sync/file/import', { bundle: made.body });
+    setDriver(devices.get('desk-phone'));
+    assert.equal(q.get('SELECT COUNT(*) AS n FROM patients').n, before,
+      'merging the same file twice duplicated records');
+  });
+
+  test('nothing new to send is said plainly', async () => {
+    const again = await serve('house-call', 'POST', '/api/sync/file/export', {});
+    assert.equal(again.status, 400);
+    assert.match(again.body.error, /Nothing has changed/);
+  });
+
+  test('anything that is not one of our files is refused', async () => {
+    for (const bundle of [null, {}, { format: 'something-else' },
+      { format: 'smile-clinic/changes' }]) {
+      const got = await serve('desk-phone', 'POST', '/api/sync/file/import', { bundle });
+      assert.equal(got.status, 400, `accepted ${JSON.stringify(bundle)}`);
+    }
+  });
+
+  test('a phone that already syncs over the network is told to use that', async () => {
+    setDriver(devices.get('desk-phone'));
+    q.run("UPDATE sync_state SET device_token = 'already-joined' WHERE id = 1");
+    try {
+      const made = await serve('desk-phone', 'POST', '/api/sync/file/export', {});
+      assert.equal(made.status, 403);
+      assert.match(made.body.error, /Sync now/);
+
+      const asked = await serve('desk-phone', 'GET', '/api/sync/file/pending');
+      assert.equal(asked.body.possible, false);
+      assert.equal(asked.body.reason, 'joined');
+    } finally {
+      setDriver(devices.get('desk-phone'));
+      q.run("UPDATE sync_state SET device_token = '' WHERE id = 1");
+    }
+  });
+});

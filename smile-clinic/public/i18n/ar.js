@@ -383,6 +383,23 @@ export const AR = {
   '{n} KB': '{n} كيلوبايت',
   '↓ Save a backup file': '↓ حفظ نسخة احتياطية',
   'Backup saved': 'تم حفظ النسخة الاحتياطية',
+  'No computer? Pass a file instead': 'لا يوجد حاسوب؟ مرّر ملفاً بدلاً من ذلك',
+  'Two phones cannot join each other directly. Instead, make a file of what changed here, send it however you like — WhatsApp, a cable — and open it on the other phone. Do the same the other way round and both are up to date. Records are merged, never replaced.':
+    'لا يمكن لهاتفين الارتباط ببعضهما مباشرة. بدلاً من ذلك، أنشئ ملفاً بما تغيّر هنا، وأرسله بالطريقة التي تناسبك — واتساب أو كابل — ثم افتحه على الهاتف الآخر. كرّر العملية بالاتجاه المعاكس فيصبح الجهازان محدّثين. تُدمج السجلات ولا تُستبدل أبداً.',
+  '↓ Make a file': '↓ إنشاء ملف',
+  '↓ Make a file ({n} change(s))': '↓ إنشاء ملف ({n} تغيير)',
+  '↑ Open a file from another phone': '↑ فتح ملف من هاتف آخر',
+  'Make a file of everything': 'إنشاء ملف بكل شيء',
+  'Merging…': 'جارٍ الدمج…',
+  '{n} change(s) in the file. Send it to the other phone.':
+    '{n} تغيير في الملف. أرسله إلى الهاتف الآخر.',
+  '{n} record(s) merged in.': 'تم دمج {n} سجل.',
+  '{n} were given a new number, because this phone had already used theirs.':
+    'أُعطي {n} منها أرقاماً جديدة، لأن هذا الهاتف كان قد استعمل أرقامها.',
+  '{n} could not be placed and are listed under issues.':
+    'تعذّر وضع {n} منها، وهي مدرجة ضمن المشكلات.',
+  '"Everything" is for a phone being set up, or when a file went missing. It is bigger, and safe to merge more than once.':
+    '"كل شيء" مخصص لهاتف يجري إعداده، أو عند ضياع ملف. حجمه أكبر، ودمجه أكثر من مرة آمن.',
   'I cannot sign in': 'لا أستطيع تسجيل الدخول',
   'Set a new password': 'تعيين كلمة مرور جديدة',
   'Set the password': 'تعيين كلمة المرور',

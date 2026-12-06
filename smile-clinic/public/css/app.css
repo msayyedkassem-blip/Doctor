@@ -303,6 +303,19 @@ tbody tr.clickable:hover { background: var(--surface-2); }
   padding: 3px 9px; border-radius: var(--radius-sm);
   font-size: 12px; font-weight: 600;
 }
+/* The same shape, for something that went right. */
+.ok-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--success-soft, var(--accent-soft)); color: var(--success);
+  padding: 3px 9px; border-radius: var(--radius-sm);
+  font-size: 12px; font-weight: 600;
+}
+
+/* Carrying changes by hand sits below joining a clinic, as the other way. */
+.file-sync {
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);
+}
+.file-sync h3 { margin-bottom: 4px; }
 
 /* ---------- Modal --------------------------------------------------- */
 .modal-backdrop {

@@ -29,6 +29,7 @@ import registerAttachments from '../../shared/routes/attachments.js';
 import registerStock from '../../shared/routes/stock.js';
 import registerMedicines from '../../shared/routes/medicines.js';
 import registerAssistant from '../../shared/routes/assistant.js';
+import registerFileSync from '../../shared/routes/file-sync.js';
 
 import { runSync, registerDevice, syncSummary } from '../../shared/lib/sync-client.js';
 import {
@@ -46,6 +47,7 @@ for (const register of [
   registerProcedures, registerClinical, registerInvoices, registerPayments,
   registerExpenses, registerReports, registerMessages, registerLicence,
   registerAttachments, registerStock, registerMedicines, registerAssistant,
+  registerFileSync,
 ]) register(router);
 
 router.get('/api/health', async (ctx) => {

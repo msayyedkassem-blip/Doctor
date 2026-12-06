@@ -1120,6 +1120,127 @@ async function storageCard() {
   ]);
 }
 
+// ---------- Passing changes as a file -------------------------------------
+
+/**
+ * For a clinic with no computer at all.
+ *
+ * Two phones cannot join one another — a phone's address changes whenever it
+ * reconnects, and Android stops background listeners to save battery — so the
+ * same exchange is carried by hand. One phone writes what has changed, the
+ * file travels on WhatsApp or a cable, the other merges it in.
+ *
+ * Shown only on a device that has not joined a clinic. One that has is
+ * already exchanging everything over the network, and building a file from
+ * its outbox would carry almost nothing.
+ */
+async function fileSyncSection() {
+  let pending = null;
+  try {
+    const { localRequest } = await import('../local/client.js');
+    const res = await localRequest('GET', '/api/sync/file/pending');
+    pending = await res.json();
+  } catch {
+    return el('span');
+  }
+  if (!pending?.possible) return el('span');
+
+  const result = el('div', { class: 'small', style: { marginTop: '10px' } });
+
+  const send = async (event, everything) => {
+    const button = event.target;
+    button.disabled = true;
+    try {
+      const { localRequest } = await import('../local/client.js');
+      const res = await localRequest('POST', '/api/sync/file/export', { all: everything });
+      const bundle = await res.json();
+      if (!res.ok) throw new Error(bundle.error || 'Could not make the file');
+
+      const text = JSON.stringify(bundle);
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `clinic-changes-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+      result.replaceChildren(el('span', { class: 'ok-chip', text:
+        t('{n} change(s) in the file. Send it to the other phone.',
+          { n: bundle.changes.length }) }));
+    } catch (err) {
+      result.replaceChildren(el('span', { class: 'alert-chip', text: `\u26a0 ${t(err.message)}` }));
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  const picker = el('input', {
+    type: 'file',
+    style: { display: 'none' },
+    onChange: async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      result.replaceChildren(el('span', { class: 'faint', text: t('Merging\u2026') }));
+      try {
+        const bundle = JSON.parse(await file.text());
+        const { localRequest } = await import('../local/client.js');
+        const res = await localRequest('POST', '/api/sync/file/import', { bundle });
+        const got = await res.json();
+        if (!res.ok) throw new Error(got.error || 'That file could not be merged');
+
+        const lines = [t('{n} record(s) merged in.', { n: got.applied })];
+        if (got.renumbered) {
+          lines.push(t('{n} were given a new number, because this phone had '
+            + 'already used theirs.', { n: got.renumbered }));
+        }
+        if (got.unresolved) {
+          lines.push(t('{n} could not be placed and are listed under issues.',
+            { n: got.unresolved }));
+        }
+        result.replaceChildren(el('span', { class: 'ok-chip', text: lines.join(' ') }));
+        toast(t('{n} record(s) merged in.', { n: got.applied }), 'success');
+      } catch (err) {
+        result.replaceChildren(el('span', { class: 'alert-chip', text: `\u26a0 ${t(err.message)}` }));
+      }
+    },
+  });
+
+  return el('div', { class: 'file-sync' }, [
+    el('h3', { class: 'small strong', text: t('No computer? Pass a file instead') }),
+    el('p', { class: 'small muted', text: t('Two phones cannot join each other directly. '
+      + 'Instead, make a file of what changed here, send it however you like \u2014 '
+      + 'WhatsApp, a cable \u2014 and open it on the other phone. Do the same the '
+      + 'other way round and both are up to date. Records are merged, never '
+      + 'replaced.') }),
+    el('div', { class: 'row mt' }, [
+      picker,
+      el('button', {
+        class: 'btn btn-sm btn-primary', type: 'button',
+        text: pending.changes
+          ? t('\u2193 Make a file ({n} change(s))', { n: pending.changes })
+          : t('\u2193 Make a file'),
+        onClick: (event) => send(event, false),
+      }),
+      el('button', {
+        class: 'btn btn-sm', type: 'button', text: t('\u2191 Open a file from another phone'),
+        onClick: () => picker.click(),
+      }),
+    ]),
+    el('div', { class: 'row mt' }, [
+      el('button', {
+        class: 'btn btn-ghost btn-sm', type: 'button', text: t('Make a file of everything'),
+        onClick: (event) => send(event, true),
+      }),
+    ]),
+    el('p', { class: 'field-hint', text: t('"Everything" is for a phone being set up, or '
+      + 'when a file went missing. It is bigger, and safe to merge more than once.') }),
+    result,
+  ]);
+}
+
 // ---------- Keeping devices in step ---------------------------------------
 
 const tile = (label, value) => el('div', { class: 'card stat' }, [
@@ -1206,6 +1327,7 @@ async function syncCard() {
         }),
       ]),
       status,
+      await fileSyncSection(),
     );
   } else {
     body.push(el('dl', { class: 'kv small' }, [

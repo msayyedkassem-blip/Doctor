@@ -36,6 +36,7 @@ import registerAttachments from './routes/attachments.js';
 import registerStock from './routes/stock.js';
 import registerMedicines from './routes/medicines.js';
 import registerAssistant from './routes/assistant.js';
+import registerFileSync from './routes/file-sync.js';
 
 // Which copy of the app this is. Worth answering plainly: replacing the files
 // and still seeing the old screens almost always means a different copy is the
@@ -50,6 +51,7 @@ for (const register of [
   registerExpenses, registerReports, registerMessages, registerNetwork, registerSync,
   registerLicence, registerAttachments, registerStock, registerMedicines,
   registerAssistant,
+  registerFileSync,
 ]) register(router);
 
 /** Endpoints that must answer even when the clinic is read-only. */

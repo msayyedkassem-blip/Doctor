@@ -504,12 +504,13 @@ export function recomputeDerived() {
  */
 const BATCH_BYTES = 2_000_000;
 
-export function collectOutbox(limit = 500) {
+export function collectOutbox(limit = 500, { sinceId = 0, maxBytes = BATCH_BYTES } = {}) {
   const entries = q.all(
     `SELECT MAX(id) AS id, table_name, row_uuid,
             MAX(changed_at) AS changed_at
        FROM sync_outbox GROUP BY table_name, row_uuid
-      ORDER BY id LIMIT ?`, limit);
+     HAVING MAX(id) > ?
+      ORDER BY id LIMIT ?`, sinceId, limit);
 
   const changes = [];
   let bytes = 0;
@@ -520,7 +521,7 @@ export function collectOutbox(limit = 500) {
     const op = row ? 'upsert' : 'delete';
     const payload = row ? serializeRow(entry.table_name, row) : null;
     const size = payload ? JSON.stringify(payload).length : 0;
-    if (changes.length && bytes + size > BATCH_BYTES) break;
+    if (changes.length && bytes + size > maxBytes) break;
     bytes += size;
 
     changes.push({

@@ -1,0 +1,14 @@
+-- Exchanging changes as a file, for a clinic with no computer.
+--
+-- Two phones with no machine between them cannot join one another: a phone's
+-- address changes whenever it reconnects, and Android stops background
+-- listeners to save battery. So instead one phone writes what has changed
+-- into a file, the file travels however the clinic likes — WhatsApp, a cable,
+-- Bluetooth — and the other phone merges it in. The same merge as any other
+-- sync, carried by hand.
+--
+-- Only the high-water mark is needed. The outbox on a device that has never
+-- joined a clinic is never cleared, so it already holds every change the
+-- device has ever made; remembering how far the last file reached is enough
+-- to make the next one carry only what has happened since.
+ALTER TABLE sync_state ADD COLUMN last_exported_id INTEGER NOT NULL DEFAULT 0;
