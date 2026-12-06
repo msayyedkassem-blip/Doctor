@@ -17,7 +17,7 @@ import nodeCrypto from 'node:crypto';
 import { setDriver, runMigrations, q, insert, closeDb } from '../server/db.js';
 import { readMigrations } from '../server/db-node.js';
 import { installNodeCrypto } from '../server/lib/crypto-node.js';
-import { hashPassword } from '../server/lib/crypto.js';
+import { hashPassword, verifyPassword } from '../server/lib/crypto.js';
 import { runSync, registerDevice, syncSummary } from '../server/lib/sync-client.js';
 import {
   retireProvisionalAdmin, canonicalUuid, stampLocalNumbers, applyChanges,
@@ -1215,6 +1215,37 @@ describe('two phones with nothing between them', () => {
     setDriver(devices.get('desk-phone'));
     assert.equal(q.get('SELECT COUNT(*) AS n FROM patients').n, before,
       'merging the same file twice duplicated records');
+  });
+
+  test('a staff account made on one phone can sign in on the other', async () => {
+    // The question this answers: with no computer between them and no
+    // automatic syncing, how does an account created here work over there?
+    // It is a row like any other, and it travels in the file — password and
+    // all, since nothing about a staff row is held back.
+    setDriver(devices.get('house-call'));
+    const now = new Date().toISOString();
+    insert('users', {
+      name: 'Sara at the desk', email: 'sara@clinic.local',
+      password_hash: await hashPassword('sara-at-the-desk'),
+      role: 'receptionist', restricted_to: 'no_books',
+      color: '#884', active: 1, created_at: now, updated_at: now,
+    });
+
+    const made = await serve('house-call', 'POST', '/api/sync/file/export', {});
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const got = await serve('desk-phone', 'POST', '/api/sync/file/import',
+      { bundle: made.body });
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+
+    // On the other phone now, and able to sign in there.
+    setDriver(devices.get('desk-phone'));
+    const arrived = q.get("SELECT * FROM users WHERE email = 'sara@clinic.local'");
+    assert.ok(arrived, 'the account never reached the other phone');
+    assert.equal(arrived.restricted_to, 'no_books',
+      'the limit on the account did not travel with it');
+    assert.equal(await verifyPassword('sara-at-the-desk', arrived.password_hash), true,
+      'her password does not work on the other phone');
+    assert.equal(await verifyPassword('something-else', arrived.password_hash), false);
   });
 
   test('nothing new to send is said plainly', async () => {
