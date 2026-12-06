@@ -7,8 +7,18 @@ import {
 import { appointmentDialog, minutesBetween } from './shared.js';
 import { whatsappButton } from './whatsapp.js';
 
+/**
+ * A week needs seven columns, and seven columns do not fit across a phone
+ * held upright: five of the days sit off the edge and every name in the two
+ * that remain is cut to "Amar…". A day at a time is the only honest view at
+ * that width, so that is where a phone starts — until somebody chooses
+ * otherwise, which is remembered like any other choice.
+ */
+const narrowScreen = () => typeof matchMedia === 'function'
+  && matchMedia('(max-width: 720px)').matches;
+
 const view = {
-  mode: localStorage.getItem('cal.mode') || 'week',
+  mode: localStorage.getItem('cal.mode') || (narrowScreen() ? 'day' : 'week'),
   date: todayISO(),
   dentistId: '',
 };

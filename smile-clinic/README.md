@@ -356,6 +356,32 @@ Screen**.
 You get a tooth icon in the app drawer or home screen that opens full screen, with
 no browser bars — indistinguishable from an installed app.
 
+### On a phone held upright
+
+A phone in portrait is about half the width of the same phone on its side, and
+the app is laid out for that:
+
+- **Lists stop being tables.** Below 600px each record becomes its own block
+  with every figure beside the name of its column. A seven-column table on a
+  360px screen otherwise shows three columns and hides the rest behind a
+  sideways swipe nobody thinks to try.
+- **The calendar opens on one day.** A week needs seven columns, which at that
+  width leaves five days off the edge and cuts every name to `Amar…`. Tapping
+  **Week** still gives the week, and the choice is remembered.
+- **A heading never shares a line with its buttons.** From 900px down the
+  buttons take a row of their own — on a patient's file there are six of them,
+  and they used to squeeze the name until it was drawn underneath them.
+
+`tests/browser-portrait.mjs` measures it: it walks every screen at a phone's
+width, trims every rectangle by whatever clips it, and fails if any text is off
+the screen, cut off, or drawn over something else.
+
+```bash
+npm run seed && PORT=4700 npm start
+BASE=http://localhost:4700 node tests/browser-portrait.mjs
+BASE=http://localhost:4700 WIDTH=412 LANG_PICK=ar node tests/browser-portrait.mjs
+```
+
 ### Run it entirely on the phone
 
 The Android app can hold the whole clinic itself: SQLite compiled to WebAssembly
@@ -909,8 +935,9 @@ tests/
   sync.test.js        two real databases, edited apart, made to agree
   api.test.js         end-to-end tests over real HTTP
   browser-*.mjs       Playwright: the app in a real browser, across origins,
-                      a backup saved on a phone and put back again, and two
-                      copies of the app contending for one database
+                      a backup saved on a phone and put back again, two copies
+                      of the app contending for one database, and the layout
+                      on a phone held upright
 ```
 
 The frontend is vanilla ES modules — **no framework, no bundler, no build step**.

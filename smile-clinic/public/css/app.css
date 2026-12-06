@@ -688,6 +688,94 @@ tbody tr.clickable:hover { background: var(--surface-2); }
   .modal-backdrop { padding: 12px; }
 }
 
+/* ---------- Narrow enough that a heading and its buttons collide ------
+   A patient's file carries six actions in the bar, and from about 900px
+   down they take so much of the row that the heading beside them is
+   squeezed to a couple of characters. The name then overflows its own
+   box and is drawn underneath the buttons — the clearest case of "letters
+   on top of other letters" in the app, and it shows up on a tablet held
+   upright and on a phone on its side, not only in portrait. */
+@media (max-width: 900px) {
+  .topbar { flex-wrap: wrap; row-gap: 10px; }
+  .topbar-title { flex: 1 1 auto; }
+  /* The buttons take a line of their own, so the heading keeps its own. */
+  .topbar-actions { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
+}
+
+/* Whatever the width, a heading must not be able to print over anything:
+   an address or an email with no spaces in it breaks mid-word rather than
+   running out of its box. */
+.topbar-title, .topbar-sub, .kv dd { overflow-wrap: anywhere; }
+
+/* ---------- Phones, held upright -------------------------------------
+   A phone in portrait is about half the width of the same phone on its
+   side, and everything below is the difference between the two. Without
+   it a table keeps all seven of its columns and hides four of them behind
+   a sideways swipe nobody thinks to try, which is what "messy, with
+   letters missing" means in practice. */
+@media (max-width: 600px) {
+  /* A table stops being a table and becomes one block per record, each
+     figure next to the name of its column. Nothing is hidden, nothing has
+     to be swiped for, and the columns that did not fit are simply lines.
+     The invoice editor is excluded: it is a form laid out in a grid, and
+     its cells are inputs rather than readings. */
+  .table-wrap:not(.invoice-lines) { overflow-x: visible; }
+  .table-wrap:not(.invoice-lines) thead {
+    /* Kept for anything reading the page aloud, taken off the screen. */
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .table-wrap:not(.invoice-lines) table,
+  .table-wrap:not(.invoice-lines) tbody,
+  .table-wrap:not(.invoice-lines) tr,
+  .table-wrap:not(.invoice-lines) td { display: block; width: auto; }
+  .table-wrap:not(.invoice-lines) tr {
+    padding: 11px 14px; border-bottom: 1px solid var(--border);
+  }
+  .table-wrap:not(.invoice-lines) tbody tr:last-child { border-bottom: 0; }
+  .table-wrap:not(.invoice-lines) td {
+    border: 0; padding: 2px 0;
+    display: flex; gap: 14px; align-items: baseline; justify-content: space-between;
+  }
+  .table-wrap:not(.invoice-lines) td::before {
+    content: attr(data-label);
+    flex: 0 0 38%; min-width: 0;
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .04em; color: var(--text-muted);
+  }
+  /* A column with no heading labels nothing, and an empty cell says
+     nothing worth a line of its own. */
+  .table-wrap:not(.invoice-lines) td[data-label=""]::before { content: none; }
+  .table-wrap:not(.invoice-lines) td:empty { display: none; }
+  /* Right-aligning a figure against a label on the same line is what the
+     flex row above already does. */
+  .table-wrap:not(.invoice-lines) td.num { text-align: start; }
+
+  /* No tab may sit off the edge where it cannot be found. Two short rows
+     beat one row with half of it out of sight. */
+  .tabs { flex-wrap: wrap; overflow-x: visible; }
+
+  .card-head { flex-direction: column; align-items: stretch; gap: 8px; }
+
+  /* A figure and its footnote get a line each rather than being wedged
+     into a column barely wider than the label beside them. */
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .kv dt { margin-top: 7px; }
+  .kv dd { font-size: 15px; }
+
+  /* Showing one day at a time leaves width to spare, so a long procedure
+     name wraps onto a second line instead of being cut to "Comp…". What
+     still will not fit is bounded by the height of the appointment, which
+     is an honest limit rather than an accident of column width. */
+  .cal-event { font-size: 12px; }
+  .cal-event .ev-proc { white-space: normal; }
+
+  /* The bars keep their shape when the label can no longer have 130px. */
+  .bar-label { width: auto; flex: 1 1 auto; }
+  .bar-value { width: auto; flex: 0 0 auto; }
+  .bar-track { flex: 0 0 60px; }
+}
+
 @media print {
   .sidebar, .topbar, .modal-foot, .no-print { display: none !important; }
   @page { margin: 14mm; }
@@ -702,6 +790,22 @@ tbody tr.clickable:hover { background: var(--surface-2); }
   .modal { max-width: none; box-shadow: none; border: 0; }
   .modal-body { max-height: none; overflow: visible; }
   .content { padding: 0; }
+
+  /* Paper is not a phone. Printing a record from a phone would otherwise
+     inherit the one-block-per-row layout meant for a narrow screen, and
+     put a column heading in front of every single figure. */
+  .table-wrap:not(.invoice-lines) { overflow: visible; }
+  .table-wrap:not(.invoice-lines) table { display: table; }
+  .table-wrap:not(.invoice-lines) thead {
+    display: table-header-group;
+    position: static; width: auto; height: auto; clip-path: none;
+  }
+  .table-wrap:not(.invoice-lines) tbody { display: table-row-group; }
+  .table-wrap:not(.invoice-lines) tr { display: table-row; padding: 0; }
+  .table-wrap:not(.invoice-lines) td {
+    display: table-cell; padding: 8px 10px;
+  }
+  .table-wrap:not(.invoice-lines) td::before { content: none; }
 }
 
 /* ---------- WhatsApp ------------------------------------------------- */

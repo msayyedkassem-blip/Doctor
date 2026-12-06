@@ -347,7 +347,13 @@ export function table(columns, rows, { onRowClick, empty = 'Nothing here yet' } 
   const body = rows.map((row) => {
     const tr = el('tr', { class: onRowClick ? 'clickable' : null }, columns.map((c) => {
       const value = c.render(row);
-      return el('td', { class: c.class || null }, value instanceof Node ? value : String(value ?? ''));
+      // Each cell carries its column's name. On a wide screen the heading row
+      // says what a column is; on a phone the table becomes one block per
+      // record, and without this the figures would have nothing to name them.
+      return el('td', {
+        class: c.class || null,
+        dataset: { label: t(c.title) },
+      }, value instanceof Node ? value : String(value ?? ''));
     }));
     if (onRowClick) tr.addEventListener('click', () => onRowClick(row));
     return tr;
