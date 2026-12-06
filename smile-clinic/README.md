@@ -200,16 +200,34 @@ Change it under the `⋯` menu next to your name in the sidebar.
 
 ### On Windows
 
-Windows has no terminal habit to fall back on, so the zip carries files you
-double-click instead.
+**Double-click `Install on Windows`** in the folder you unzipped. That is the
+whole of it. It will:
 
-**Before anything else:** install [Node.js](https://nodejs.org) — press the
-big green **LTS** button and click through the installer leaving everything as
-it is. Then unzip the app somewhere that is **not** the Downloads folder:
-`Documents\Smile Clinic` is a good place. Windows runs files in Downloads from
-a temporary copy, and the clinic would lose its records every time.
+- check this computer has a Node.js that can actually run the clinic, and
+  offer to install one if not — that is the only thing the clinic needs
+  installed, and nothing else is downloaded;
+- copy the app to `%LOCALAPPDATA%\Smile Clinic`, out of Downloads, because
+  Windows hands some archive openers a temporary copy and a clinic run from
+  there loses its records without warning;
+- put **Smile Clinic** on the Desktop and in the Start menu;
+- set it to start whenever the computer is switched on;
+- start it, open it in the browser, and print the address the phones need.
 
-Then, in the `windows` folder:
+Nothing is installed system-wide and no administrator is needed, except by
+the Node.js installer itself if it has to run.
+
+> **Unzip it first.** Double-clicking a zip only shows you what is inside.
+> Right-click the zip → **Extract All…** → then open the folder it makes.
+> Running the installer from inside the zip says so rather than half-working.
+
+**The first time it starts, it prints an administrator password and holds the
+window open.** Write it down — it is shown once. (It is also in
+`logs\clinic.log`.) Change it once you have signed in.
+
+Running the installer again is an **upgrade**: the app is replaced, the
+records are not.
+
+Afterwards, the `windows` folder has the rest:
 
 | Double-click | What it does |
 | --- | --- |
@@ -218,10 +236,7 @@ Then, in the `windows` folder:
 | **Stop running at startup** | Undoes the above. The app and the records are untouched. |
 | **Back up the records** | Writes a dated copy into `backups`. Safe to run while people are using it. |
 | **Restore from a backup** | **Drag a backup file onto this one** and let go. Puts it back, or adopts a phone's records as the clinic. |
-
-**The first time you start it, it prints an administrator password and keeps
-the window open.** Write it down — it is shown once. (It is also in
-`logs\clinic.log`.) Change it once you have signed in.
+| **Reset a password** | When nobody can sign in. |
 
 There is no console window to keep open: the clinic runs in the background, and
 closing the browser does not stop it. **Stop running at startup** plus a restart
@@ -232,6 +247,18 @@ on Windows that matters more than on a Mac: a PC with WSL, Docker, VirtualBox
 or VMware carries several extra network adapters, all handing out plausible
 `192.168.x` addresses that no phone can reach. The app does not offer those —
 it shows only the real Wi-Fi or Ethernet address.
+
+#### If it will not start
+
+Every double-click file checks Node.js before it does anything, and says which
+of the two things is wrong rather than closing on you:
+
+- **Not installed at all.** `Install on Windows` offers to do it; otherwise
+  nodejs.org, big green button, click through leaving everything alone.
+- **Installed but too old.** The clinic needs **Node 22.13 or newer**, because
+  that is the first version whose built-in SQLite needs no command-line flag.
+  Node 22.5 to 22.12 look modern and fail anyway, which is why the check opens
+  a database rather than trusting the version number.
 
 ### Try it with demo data first
 
@@ -1047,6 +1074,9 @@ android/              the Android app (no Gradle, no AndroidX)
                       A WebView is not a browser: a file chooser and a
                       download both do nothing unless the app implements
                       them. tests/android.test.js checks they are there.
+Install on Windows.cmd  the one file a Windows PC starts from: finds or
+                      installs Node.js, then hands over to
+                      scripts/install-windows.js, which is tested
 windows/              double-click files for a Windows PC — each one a few
                       lines calling scripts/windows.js, because batch cannot
                       be tested and this way the logic can be

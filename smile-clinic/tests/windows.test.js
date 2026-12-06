@@ -16,6 +16,10 @@ import {
   startupFolder, autostartPath, enableAutostart, disableAutostart, autostartState,
   startupScript, firstRunNotice, STARTUP_FILE,
 } from '../scripts/windows.js';
+import { versionProblem, sqliteProblem } from '../scripts/node-ok.js';
+import {
+  installFolder, alreadyInstalled, isInside, copyApp, launcher, launcherTargets,
+} from '../scripts/install-windows.js';
 
 /** A stand-in for a Windows profile, wherever this happens to be running. */
 function fakeWindows(name = 'Hiba') {
@@ -172,6 +176,209 @@ describe('the double-click files', () => {
       assert.match(text, /cd \/d "%~dp0\.\."/,
         'it must cd to the app folder, and %~dp0 already ends in a backslash');
       assert.match(text, /^@echo off/, 'it should not print itself');
+
+      // Finding *a* node is not the same as finding one that works. Node 22.5
+      // to 22.12 have node:sqlite only behind a flag the clinic does not
+      // pass, so they start and then die in a log nobody reads.
+      if (/\bnode --no-warnings scripts\\windows\.js/.test(text)) {
+        assert.match(text, /node-ok\.js/,
+          'it runs the clinic without checking this Node can store a record');
+      }
+
+      const labels = new Set([...text.matchAll(/^:(\w+)/gm)].map((m) => m[1]));
+      for (const [, target] of text.matchAll(/goto (\w+)/g)) {
+        assert.ok(labels.has(target), `goto ${target} has no :${target} label`);
+      }
     });
   }
+});
+
+// ---------- installing it in the first place -------------------------------
+
+describe('whether this computer can run the clinic at all', () => {
+  test('a Node too old to have built-in SQLite is rejected', () => {
+    // 22.5 to 22.12 are the awkward ones: node:sqlite exists but only behind
+    // --experimental-sqlite, which the clinic does not pass. They look modern
+    // and fail anyway, which is exactly the case a `where node` check misses.
+    for (const old of ['v18.19.0', 'v20.11.1', 'v22.5.0', 'v22.12.0', '22.9.4']) {
+      const problem = versionProblem(old);
+      assert.ok(problem, `${old} should have been rejected`);
+      assert.match(problem, /needs v22\.13\.0 or newer/);
+      assert.ok(problem.includes(old.replace(/^v/, '')),
+        'it has to say which version this computer has');
+    }
+  });
+
+  test('the version it was built against, and newer, are accepted', () => {
+    for (const fine of ['v22.13.0', 'v22.23.5', 'v23.4.0', 'v24.0.1', 'v30.0.0']) {
+      assert.equal(versionProblem(fine), null, `${fine} should have been accepted`);
+    }
+  });
+
+  test('a version string that makes no sense is a problem, not a pass', () => {
+    for (const junk of ['', null, 'banana', 'v']) {
+      assert.ok(versionProblem(junk), `${JSON.stringify(junk)} should not pass`);
+    }
+  });
+
+  test('and it asks SQLite itself, not just the version number', async () => {
+    // A Node built without SQLite passes the version check and still cannot
+    // store a patient, so the check opens a database to be sure.
+    assert.equal(await sqliteProblem(), null);
+  });
+});
+
+describe('installing on Windows', () => {
+  const profile = () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-install-'));
+    return {
+      home,
+      env: {
+        LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+        APPDATA: path.join(home, 'AppData', 'Roaming'),
+        USERPROFILE: home,
+      },
+    };
+  };
+
+  test('it installs where no administrator is needed, and not in Downloads', () => {
+    const { env } = profile();
+    assert.equal(installFolder(env), path.join(env.LOCALAPPDATA, 'Smile Clinic'));
+  });
+
+  test('and still finds somewhere on a profile missing LOCALAPPDATA', () => {
+    assert.match(installFolder({ APPDATA: '/u/r' }).replace(/\\/g, '/'), /^\/u\/r\//);
+    assert.match(installFolder({ USERPROFILE: '/u' }).replace(/\\/g, '/'),
+      /^\/u\/AppData\/Local\//);
+    assert.equal(installFolder({}), null);
+  });
+
+  test('a second run is an upgrade and leaves the records alone', () => {
+    const { home } = profile();
+    const from = path.join(home, 'zip');
+    const to = path.join(home, 'installed');
+    fs.mkdirSync(path.join(from, 'server'), { recursive: true });
+    fs.mkdirSync(path.join(from, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(from, 'server', 'index.js'), 'the new version');
+    // A zip that carries an empty data folder: the case that would wipe a
+    // clinic if the copy were a plain overwrite.
+    fs.writeFileSync(path.join(from, 'data', 'clinic.db'), 'empty');
+
+    const first = copyApp(from, to);
+    assert.equal(first.upgraded, false);
+    assert.deepEqual(first.kept, []);
+
+    fs.writeFileSync(path.join(to, 'data', 'clinic.db'), '86 patients');
+    fs.writeFileSync(path.join(from, 'server', 'index.js'), 'a newer version still');
+
+    const second = copyApp(from, to);
+    assert.equal(second.upgraded, true, 'it should know it had been installed');
+    assert.deepEqual(second.kept, ['data'], 'the records were not reported as kept');
+    assert.equal(fs.readFileSync(path.join(to, 'data', 'clinic.db'), 'utf8'), '86 patients',
+      'the installer overwrote the clinic');
+    assert.equal(fs.readFileSync(path.join(to, 'server', 'index.js'), 'utf8'),
+      'a newer version still', 'the app was not updated');
+  });
+
+  test('what a clinic does not need is left behind', () => {
+    const { home } = profile();
+    const from = path.join(home, 'zip');
+    const to = path.join(home, 'installed');
+    fs.mkdirSync(path.join(from, 'server'), { recursive: true });
+    fs.writeFileSync(path.join(from, 'server', 'index.js'), 'x');
+    for (const junk of ['node_modules', 'logs', 'backups', 'tests', '.git']) {
+      fs.mkdirSync(path.join(from, junk), { recursive: true });
+      fs.writeFileSync(path.join(from, junk, 'thing'), 'x');
+    }
+    copyApp(from, to);
+    for (const junk of ['node_modules', 'logs', 'backups', 'tests', '.git']) {
+      assert.equal(fs.existsSync(path.join(to, junk)), false, `${junk} was copied`);
+    }
+  });
+
+  test('it refuses to copy the app into itself', () => {
+    const { home } = profile();
+    const from = path.join(home, 'zip');
+    fs.mkdirSync(path.join(from, 'server'), { recursive: true });
+    fs.writeFileSync(path.join(from, 'server', 'index.js'), 'x');
+    assert.throws(() => copyApp(from, path.join(from, 'inside')), /into itself/);
+  });
+
+  test('a copy that is already in the right place is recognised', () => {
+    assert.equal(alreadyInstalled('/a/b', '/a/b'), true);
+    assert.equal(alreadyInstalled('/a/b', '/a/b/c'), false);
+    assert.equal(alreadyInstalled('/a/b', null), false);
+    assert.equal(isInside('/a/b/c', '/a/b'), true);
+    assert.equal(isInside('/a/bb', '/a/b'), false, 'a prefix is not a parent');
+  });
+
+  test('the launcher it leaves on the Desktop runs the clinic', () => {
+    const text = launcher('C:\\Users\\Hiba\\AppData\\Local\\Smile Clinic');
+    assert.match(text, /^@echo off\r\n/, 'a launcher must not print itself');
+    assert.ok(text.split('\n').every((line) => line === '' || line.endsWith('\r')),
+      'Unix line endings in a .cmd fail by doing nothing at all');
+    assert.match(text, /cd \/d "C:\\Users\\Hiba\\AppData\\Local\\Smile Clinic"/,
+      'the path must be quoted — "Smile Clinic" has a space in it');
+    assert.match(text, /scripts\\windows\.js start/);
+  });
+
+  test('it only writes launchers where the folder exists', () => {
+    const { home, env } = profile();
+    assert.deepEqual(launcherTargets(env), [], 'a profile with no Desktop yet');
+    fs.mkdirSync(path.join(home, 'Desktop'), { recursive: true });
+    assert.deepEqual(launcherTargets(env),
+      [path.join(home, 'Desktop', 'Smile Clinic.cmd')]);
+  });
+});
+
+describe('the file somebody double-clicks to install it', () => {
+  const file = new URL('../Install on Windows.cmd', import.meta.url);
+  const text = fs.readFileSync(file, 'utf8');
+
+  test('it is where somebody opening the folder will see it', () => {
+    assert.ok(fs.existsSync(file), 'the installer is not at the top of the app folder');
+  });
+
+  test('every line ends the way Windows needs', () => {
+    assert.ok(text.split('\n').every((line) => line === '' || line.endsWith('\r')),
+      'a .cmd with Unix line endings opens a window and closes it again');
+  });
+
+  test('nothing continues a line', () => {
+    // The bug that shipped once already: ^ at the end of a batch line.
+    assert.ok(!/\^\r?\n/.test(text), 'line continuation is how the last one broke');
+  });
+
+  test('every goto has somewhere to go', () => {
+    // A goto to a label that does not exist does not fail: batch runs on to
+    // the end of the file and the window shuts with nothing said.
+    const labels = new Set([...text.matchAll(/^:(\w+)/gm)].map((m) => m[1]));
+    for (const [, target] of text.matchAll(/goto (\w+)/g)) {
+      assert.ok(labels.has(target), `goto ${target} has no :${target} label`);
+    }
+  });
+
+  test('it runs only scripts that are actually there', () => {
+    for (const [, script] of text.matchAll(/scripts\\([\w-]+\.js)/g)) {
+      assert.ok(fs.existsSync(new URL(`../scripts/${script}`, import.meta.url)),
+        `it runs scripts\\${script}, which does not exist`);
+    }
+  });
+
+  test('it checks the Node it found can do the job', () => {
+    assert.match(text, /node-ok\.js/,
+      'without this it starts the clinic on a Node that cannot store a record');
+    assert.match(text, /if errorlevel 1 goto needsnode/);
+  });
+
+  test('and always leaves a way forward if it cannot install Node itself', () => {
+    assert.match(text, /nodejs\.org/, 'there must be a link to do it by hand');
+    assert.match(text, /winget/, 'it should offer to do it for them first');
+    assert.match(text, /Extract All/,
+      'running it from inside the zip is the commonest way this goes wrong');
+  });
+
+  test('it waits before closing, so a message can be read', () => {
+    assert.match(text, /^pause/m);
+  });
 });
