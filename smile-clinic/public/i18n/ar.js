@@ -452,8 +452,8 @@ export const AR = {
   'Enter the clinic server address': 'أدخل عنوان حاسوب العيادة',
   'Enter the pairing code': 'أدخل رمز الاقتران',
   'ABC123': 'ABC123',
-  'On the clinic computer: Settings → Devices → Add a device. It shows a six-character code that lasts fifteen minutes.':
-    'على حاسوب العيادة: الإعدادات ← الأجهزة ← إضافة جهاز. سيظهر رمز من ستة أحرف يبقى صالحًا خمس عشرة دقيقة.',
+  'On the clinic computer — or on the phone that is the clinic — open Settings → Devices → Add a device. It shows a six-character code that lasts fifteen minutes, and the address to type here.':
+    'على حاسوب العيادة \u2014 أو على الهاتف الذي يقوم بدور العيادة \u2014 افتح الإعدادات ← الأجهزة ← إضافة جهاز. سيظهر رمز من ستة أحرف يبقى صالحًا خمس عشرة دقيقة، مع العنوان الذي تكتبه هنا.',
   'On the phone: Settings → Clinic → Keeping devices in step. Enter this computer’s address and the code below.':
     'على الهاتف: الإعدادات ← العيادة ← إبقاء الأجهزة متوافقة. أدخل عنوان هذا الحاسوب والرمز أدناه.',
   'This device keeps its records to itself. Join it to a clinic server and everyone’s records stay in step — you can still work with the server switched off, and catch up later.':
@@ -931,4 +931,32 @@ export const AR = {
     'لم يُرسل المساعد أي رد. اكتب الرسالة بنفسك من فضلك.',
   'The assistant is switched off. An administrator can turn it on in Settings.':
     'المساعد مُطفأ. يمكن للمدير تشغيله من الإعدادات.',
+  // One phone acting as the clinic for the others, with no computer at all.
+  'Let other phones join this one':
+    'اسمح للهواتف الأخرى بالانضمام إلى هذا الهاتف',
+  'With no computer in the practice, one phone can be the clinic and the others join it. Everything crosses by itself over your Wi-Fi — patients, appointments, the money and the staff sign-ins.':
+    'إن لم يكن في العيادة حاسوب، يمكن لهاتف واحد أن يقوم بدور العيادة وتنضم إليه الهواتف الأخرى. ينتقل كل شيء من تلقاء نفسه عبر شبكة الواي فاي \u2014 المرضى والمواعيد والحسابات وحسابات الدخول للموظفين.',
+  'This phone is the clinic. Leave it open.':
+    'هذا الهاتف هو العيادة. اتركه مفتوحًا.',
+  'On the other phone: Settings → Clinic, then type this address and a code from "+ Add a device" below.':
+    'على الهاتف الآخر: الإعدادات ← العيادة، ثم اكتب هذا العنوان ورمزًا من «+ إضافة جهاز» أدناه.',
+  'Both phones must be on the same Wi-Fi.':
+    'يجب أن يكون الهاتفان على شبكة الواي فاي نفسها.',
+  'no Wi-Fi': 'لا توجد شبكة واي فاي',
+  '⚠ This phone is not on a Wi-Fi network, so nothing can reach it. Join the clinic’s Wi-Fi, or share this phone’s hotspot and connect the other phone to it.':
+    '\u26a0 هذا الهاتف ليس على شبكة واي فاي، فلا شيء يستطيع الوصول إليه. اتصل بشبكة العيادة، أو شارك نقطة اتصال هذا الهاتف واوصل الهاتف الآخر بها.',
+  '{n} request(s) answered. The screen stays on while this is switched on, because a sleeping phone stops answering halfway.':
+    'تمت الإجابة على {n} طلب. تبقى الشاشة مضاءة أثناء التشغيل، لأن الهاتف النائم يتوقف عن الإجابة في منتصف الطريق.',
+  'Nothing can reach this phone until you switch it on, and it switches itself off when the app is closed.':
+    'لا شيء يستطيع الوصول إلى هذا الهاتف حتى تشغّله، ويتوقف من تلقاء نفسه عند إغلاق التطبيق.',
+  'Other phones can join this one now':
+    'يمكن للهواتف الأخرى الانضمام إلى هذا الهاتف الآن',
+  'Other phones can no longer reach this one':
+    'لم يعد بإمكان الهواتف الأخرى الوصول إلى هذا الهاتف',
+  'This phone could not start listening':
+    'لم يتمكن هذا الهاتف من بدء الاستماع',
+  'Stop': 'إيقاف',
+  'Other phones': 'الهواتف الأخرى',
+  'This phone is part of a clinic already. Join other phones to that same clinic, not to this one.':
+    'هذا الهاتف منضم إلى عيادة بالفعل. اضمم الهواتف الأخرى إلى العيادة نفسها، لا إلى هذا الهاتف.',
 };

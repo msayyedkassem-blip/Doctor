@@ -59,6 +59,7 @@ export async function refreshLookups() {
 async function boot() {
   // Before anything is drawn: the whole page flips for Arabic.
   applyDirection();
+  await openToOtherPhones();
   root.append(loading());
   try {
     const me = await api.me();
@@ -83,6 +84,27 @@ async function boot() {
         }),
       ]));
     }
+  }
+}
+
+/**
+ * If this phone is the clinic, it must answer before anybody signs in.
+ *
+ * Joining is deliberately not something a signed-in person does on this end:
+ * the other phone presents a pairing code, and that is the whole of it. So
+ * the bridge goes up ahead of the sign-in screen, or a clinic phone sitting
+ * locked at its own sign-in would refuse the device it had just invited.
+ *
+ * Nothing starts listening here. Switching that on is a deliberate act in
+ * Settings, and Android remembers nothing about it between runs.
+ */
+async function openToOtherPhones() {
+  if (!isLocalMode()) return;
+  try {
+    const { installServeBridge, phoneServer } = await import('./local/serve.js');
+    if (phoneServer()) installServeBridge();
+  } catch {
+    // An older app, or a browser: there is simply nothing to serve with.
   }
 }
 

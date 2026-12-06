@@ -13,6 +13,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const activity = fs.readFileSync(
   new URL('../android/java/com/smileclinic/app/MainActivity.java', import.meta.url), 'utf8');
@@ -59,5 +61,34 @@ describe('what the Android app has to provide', () => {
       'ACCESS_FINE_LOCATION', 'READ_CONTACTS']) {
       assert.ok(!manifest.includes(unwanted), `the app should not ask for ${unwanted}`);
     }
+  });
+});
+
+/*
+ * The Java that can be run, run.
+ *
+ * Two of this app's Android features shipped broken because they could only
+ * be tried on a phone. The socket a phone opens so another phone can join it
+ * is the third, and it was written to avoid that: ClinicServer and HttpWire
+ * import nothing from Android, so the accept loop, the parsing, the timeouts
+ * and the replies are all exercised here on an ordinary JVM. Only the few
+ * lines that hand a request to the WebView are untested, and the page's half
+ * of that is covered by tests/browser-phone-server.mjs.
+ */
+describe('the Java that runs on a plain JVM', () => {
+  const haveJava = (() => {
+    const probe = spawnSync('javac', ['-version'], { encoding: 'utf8' });
+    return probe.status === 0;
+  })();
+
+  test('the socket, the parsing and the replies all behave', { skip: haveJava
+    ? false : 'no JDK here — run android/test.sh where there is one' }, () => {
+    const run = spawnSync('bash', [fileURLToPath(new URL('../android/test.sh', import.meta.url))],
+      { encoding: 'utf8', timeout: 240000 });
+    const output = `${run.stdout || ''}${run.stderr || ''}`;
+    assert.equal(run.status, 0, output);
+    // A script that compiled nothing and ran nothing also exits zero.
+    assert.match(output, /ClinicServer: all good/, output);
+    assert.match(output, /SavedFile: all checks passed/, output);
   });
 });

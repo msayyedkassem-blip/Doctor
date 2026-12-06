@@ -391,7 +391,9 @@ runs answers requests inside a Web Worker. No computer, no Wi-Fi, no internet.
 
 Such a device can then **join a clinic** so everyone stays in step: each keeps
 its own full copy and works with the server switched off, and they exchange
-what changed whenever they can reach each other. See
+what changed whenever they can reach each other. In the Android app it can also
+**be** the clinic the others join, over the practice's own Wi-Fi, so a practice
+with no computer still gets real syncing. See
 [Keeping devices in step](#keeping-devices-in-step).
 
 Choose the mode when the app first opens; the back-button menu changes it later.
@@ -640,14 +642,37 @@ refuses to run over a database that already has patients unless you add
 `clinic.db.replaced-<date>`. On a phone the same thing is a button:
 Settings → "↑ Restore a backup file".
 
-### No computer at all: passing a file
+### No computer at all
 
-Two phones cannot join one another. A phone's address changes whenever it
-reconnects to Wi-Fi, and Android stops background listeners to save battery,
-so neither can reliably be the server for the other. For a clinic with no
-computer, the same exchange is carried by hand.
+A practice with no computer has two ways to keep its phones together. Both are
+in the app; neither needs the internet, an account, or anything bought.
 
-On a device that has not joined a clinic, **Settings → Clinic** offers:
+**1. One phone is the clinic, over your own Wi-Fi.** The other phones join it
+exactly as they would join a computer — a code, and then everything crosses by
+itself, including the staff sign-ins. On the phone that is to be the clinic:
+
+**Settings → Devices → Let other phones join this one.** It shows an address
+like `192.168.1.42:4000`. Then **+ Add a device** for a code. On the other
+phone, **Settings → Clinic**: type the address and the code, and tap **Join
+this clinic**.
+
+What it asks of you, honestly:
+
+- **Both phones on the same Wi-Fi.** Any router will do, and the clinic phone
+  sharing its own hotspot works too — there need not be a router at all.
+- **The clinic phone stays open while another phone syncs.** Android stops a
+  backgrounded app from doing anything, so the app keeps that phone's screen on
+  while it is serving and switches itself off when you close it.
+- **Its address changes** whenever it reconnects to Wi-Fi. The screen always
+  shows the current one; read it out again if a join fails.
+- **One phone cannot be two clinics.** A phone that has joined a clinic will
+  not be joined to, and says so. Join the other phones to the same clinic.
+
+This is the right answer for two phones that are at the practice together. For
+two phones that are rarely in the same room, use the second way.
+
+**2. Pass a file by hand.** On a device that has not joined a clinic,
+**Settings → Clinic** offers:
 
 | Button | What it does |
 | --- | --- |
@@ -666,7 +691,7 @@ replaces a device's records wholesale.
 
 A file is safe to merge **more than once** — the second time changes nothing —
 and safe to lose: make another. It also works between phones that are nowhere
-near each other, which joining never will.
+near each other, which Wi-Fi never will.
 
 > A device that already syncs over the network does not offer this, and
 > refuses the file if asked. Its outbox empties as the clinic accepts each
@@ -677,30 +702,19 @@ near each other, which joining never will.
 
 One device has to be the one the others join. It is whichever one is **switched
 on and on the clinic Wi-Fi when anybody wants to sync** — that is the only
-requirement, and it is the reason a computer is usually the right answer rather
-than a phone.
+requirement, and it is why a computer is usually the better answer.
 
 | If the clinic is… | Join to | Why |
 | --- | --- | --- |
 | A computer left on at the desk | That computer | Always reachable, and it can be backed up to a USB stick |
-| A phone that lives at the clinic | That phone | Fine for one dentist with a tablet as well |
-| Two phones that are rarely in the same place | Neither — see below | There is nothing for them to join to |
+| A phone that lives at the clinic | That phone | Works, and needs nothing bought — but it has to be awake and open while another phone syncs |
+| Two phones that are rarely in the same place | Neither — pass a file | Nothing is ever reachable at the moment the other one needs it |
 
-**A phone cannot be joined to.** The Android app holds a full clinic and works
-offline, but it does not listen for other devices: a phone's address changes
-whenever it reconnects to Wi-Fi, and Android stops background listeners to save
-battery. So "sync my phone with the clinic phone" means one of these:
-
-- **Pass a file between them**, as above — no computer, no network, and it
-  works between phones in different cities.
-
-- **Run the clinic on a computer.** Install the zip on a Windows PC or a Mac at
-  the clinic, join both phones to it, and the two phones agree through it. They
-  do not need to be on at the same time — each one syncs when it is next on the
-  clinic Wi-Fi.
-- **Use one phone and share the screen.** If there is genuinely only one phone's
-  worth of work, a second device can simply open the first one's address in a
-  browser while on the same Wi-Fi — it is the same clinic, not a second copy.
+A computer is steadier in three ways that matter: it is reachable whenever it
+is on, its address usually stays put, and it is somewhere a backup can be kept
+that is not one of the phones. A phone acting as the clinic is a real answer,
+not a trick — but it is the answer for a practice that has no computer, not a
+reason to skip having one.
 
 Every device must be on the **same Wi-Fi** to sync. Nothing goes over the
 internet, which is also why nothing can be synced from home — that is a
@@ -1005,6 +1019,7 @@ server/
     audit.js          audit log writer
     errors.js         typed HTTP errors
   routes/             one module per resource
+    sync.js           the half a clinic answers — a phone carries it too
     file-sync.js      changes carried between phones as a file
 public/
   index.html          app shell
@@ -1017,6 +1032,7 @@ public/
     ui.js             DOM helpers, formatting, modals, tables
     app.js            router and shell
     local/            the whole server again, compiled to run inside the phone
+      serve.js        answering another phone that has joined this one
     views/            one module per screen
       tooth.js        draws a tooth from its FDI number, pulp and all
       images.js       x-rays and photographs
@@ -1025,6 +1041,8 @@ public/
 android/              the Android app (no Gradle, no AndroidX)
   build.sh            aapt2 -> javac -> d8 -> zipalign -> apksigner
   test.sh             the parts worth testing, on a plain JVM
+  java/.../ClinicServer.java  the socket another phone joins through
+  java/.../HttpWire.java      the bytes of one request and one reply
   dist/               the signed APK
                       A WebView is not a browser: a file chooser and a
                       download both do nothing unless the app implements
@@ -1110,13 +1128,34 @@ Every endpoint is under `/api`, speaks JSON, and requires a session cookie excep
 npm test
 ```
 
-156 tests covering the money arithmetic, input validation, the permission matrix,
-scheduling maths, Arabic template rendering and phone normalisation, plus
-end-to-end HTTP tests that exercise the real server against a throwaway database —
-booking clashes, the invoice lifecycle, overpayment and refund guards, role
-restrictions, CSRF rejection, path-traversal defence, a check that the WhatsApp
-API token never reaches the browser, and a suite that runs two genuinely separate
-databases over real HTTP to prove they converge.
+318 tests covering the money arithmetic, input validation, the permission
+matrix, scheduling maths, Arabic template rendering and phone normalisation,
+plus end-to-end HTTP tests that exercise the real server against a throwaway
+database — booking clashes, the invoice lifecycle, overpayment and refund
+guards, role restrictions, CSRF rejection, path-traversal defence, a check that
+the WhatsApp API token never reaches the browser, and suites that run two
+genuinely separate databases over real HTTP to prove they converge.
+
+`npm test` also runs the Java that can be run without a phone: the socket a
+phone opens so another phone can join it, its HTTP parsing, its timeouts and
+its replies, on a plain JVM. Run those alone with `android/test.sh`, which
+needs a JDK and nothing else.
+
+Some tests drive a real browser. Playwright is not a dependency of the app, so
+install it separately to run them:
+
+```bash
+npm install --no-save playwright
+node tests/serve-public.mjs 4101          # the app as a phone sees it
+PORT=4100 npm start                       # the clinic computer
+
+BASE=http://localhost:4101 node tests/browser-local.mjs         # the whole app, on the phone
+BASE=http://localhost:4101 node tests/browser-phone-server.mjs  # one phone as the clinic for another
+BASE=http://localhost:4101 node tests/browser-file-sync.mjs     # two phones passing a file
+BASE=http://localhost:4100 node tests/browser-portrait.mjs      # nothing overlapping on a narrow screen
+BASE=http://localhost:4100 ROLE=no_books node tests/browser-desk-role.mjs
+SERVER=http://localhost:4100 PHONE=http://localhost:4101 node tests/browser-cross-origin.mjs
+```
 
 ---
 

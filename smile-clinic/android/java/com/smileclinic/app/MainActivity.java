@@ -47,6 +47,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Smile Clinic for Android.
@@ -77,6 +81,15 @@ public class MainActivity extends Activity {
     private boolean showingError = false;
 
     /** The page waiting for the file somebody is choosing, and where to put it. */
+    // ---- being the clinic for another phone -----------------------------
+    private ClinicServer clinicServer;
+    private final ConcurrentHashMap<String, ArrayBlockingQueue<String[]>> awaiting =
+            new ConcurrentHashMap<String, ArrayBlockingQueue<String[]>>();
+    private final AtomicLong nextRequestId = new AtomicLong();
+    private volatile String serverProblem = "";
+    /** A first sync of a whole practice is slow; the other phone waits. */
+    private static final int PAGE_TIMEOUT_SECONDS = 150;
+
     private ValueCallback<Uri[]> pendingFiles;
     private Uri cameraTarget;
     private static final int PICK_FILE = 4201;
@@ -438,6 +451,16 @@ public class MainActivity extends Activity {
         // really matters. Those are read in the page and written here instead.
         web.addJavascriptInterface(new FileBridge(), "SmileClinicFiles");
 
+        /*
+         * Only the copy that holds the records can be the clinic.
+         *
+         * A phone pointed at a computer is a window onto that computer, with
+         * no database of its own to serve — and a practice that has a computer
+         * already has somewhere for the other phones to join. This is for the
+         * practice that has neither.
+         */
+        if (local) web.addJavascriptInterface(new ServerBridge(), "SmileClinicServer");
+
         web.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition,
@@ -555,6 +578,22 @@ public class MainActivity extends Activity {
      * Everything stays inside the WebView until the last step, so a backup of
      * the clinic's records never goes near the network to come back again.
      */
+    /**
+     * Closing the app gives up the port.
+     *
+     * Without this a phone that had been the clinic keeps the socket until
+     * Android kills the process, and switching it back on afterwards fails
+     * with the address already in use — on the phone, with nothing to read.
+     */
+    @Override
+    protected void onDestroy() {
+        ClinicServer open = clinicServer;
+        clinicServer = null;
+        if (open != null) open.stop();
+        awaiting.clear();
+        super.onDestroy();
+    }
+
     private void saveFromPage(String url, String suggestedName) {
         String name = suggestedName == null ? "download" : suggestedName;
         String js =
@@ -580,6 +619,133 @@ public class MainActivity extends Activity {
      * leaves the device is not a backup, and the app has just finished telling
      * them so.
      */
+    /**
+     * Lets the page be the clinic the other phones join.
+     *
+     * The page owns the database and every decision about who may ask for
+     * what; this owns the socket and nothing else. A request arrives, it goes
+     * to the page, and whatever the page says goes back out — the same code
+     * that answers on the clinic computer, answering from a phone instead.
+     */
+    private class ServerBridge {
+        @JavascriptInterface
+        public boolean start() {
+            try {
+                if (clinicServer == null) clinicServer = new ClinicServer(askThePage());
+                clinicServer.start();
+                serverProblem = "";
+                // Android stops a page in the background from running, so a
+                // clinic phone that falls asleep stops answering halfway
+                // through someone else's sync. While it is the clinic, it
+                // stays awake.
+                awake(true);
+                return true;
+            } catch (Exception e) {
+                serverProblem = ClinicServer.describe(e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            ClinicServer open = clinicServer;
+            if (open != null) open.stop();
+            awake(false);
+            // Anything still waiting on the page will never be answered now.
+            for (ArrayBlockingQueue<String[]> waiting : awaiting.values()) waiting.clear();
+            awaiting.clear();
+        }
+
+        @JavascriptInterface
+        public boolean running() {
+            ClinicServer open = clinicServer;
+            return open != null && open.running();
+        }
+
+        /** The address to read out to whoever is holding the other phone. */
+        @JavascriptInterface
+        public String address() {
+            String ip = ClinicServer.lanAddress();
+            if (ip == null) return "";
+            ClinicServer open = clinicServer;
+            int port = open == null ? ClinicServer.PORT : open.port();
+            return ip + ":" + port;
+        }
+
+        /** Why switching it on did not work, for the screen to show. */
+        @JavascriptInterface
+        public String problem() {
+            return serverProblem;
+        }
+
+        @JavascriptInterface
+        public int served() {
+            ClinicServer open = clinicServer;
+            return open == null ? 0 : open.served();
+        }
+
+        /**
+         * The page's answer to one request.
+         *
+         * Four plain values rather than one object on purpose: nothing here
+         * has to parse JSON, so there is no parser of mine between the page's
+         * answer and the wire.
+         */
+        @JavascriptInterface
+        public void respond(String id, int status, String contentType, String body) {
+            ArrayBlockingQueue<String[]> waiting = awaiting.get(id);
+            if (waiting == null) return;
+            waiting.offer(new String[] {
+                String.valueOf(status),
+                contentType == null ? "application/json" : contentType,
+                body == null ? "" : body,
+            });
+        }
+    }
+
+    /** Keeps the screen on while this phone is the clinic, and not after. */
+    private void awake(final boolean keep) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                WebView view = web;
+                if (view != null) view.setKeepScreenOn(keep);
+            }
+        });
+    }
+
+    private ClinicServer.Page askThePage() {
+        return new ClinicServer.Page() {
+            @Override
+            public HttpWire.Reply answer(HttpWire.Request request) throws Exception {
+                final String id = "r" + nextRequestId.incrementAndGet();
+                final ArrayBlockingQueue<String[]> slot = new ArrayBlockingQueue<String[]>(1);
+                awaiting.put(id, slot);
+                try {
+                    final String js = "window.__clinicServe && window.__clinicServe("
+                            + SavedFile.quote(id) + ", "
+                            + SavedFile.quote(HttpWire.requestJson(request)) + ")";
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            WebView view = web;
+                            if (view != null) view.evaluateJavascript(js, null);
+                        }
+                    });
+                    String[] answer = slot.poll(PAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    if (answer == null) {
+                        // Almost always the clinic phone having gone to sleep:
+                        // Android stops a page in the background from running.
+                        return HttpWire.Reply.json(504, "{\"error\":\"The clinic phone did "
+                                + "not answer. Wake it up, open Smile Clinic on it and leave "
+                                + "it on while this finishes.\"}");
+                    }
+                    return new HttpWire.Reply(Integer.parseInt(answer[0]), answer[1], answer[2]);
+                } finally {
+                    awaiting.remove(id);
+                }
+            }
+        };
+    }
+
     private class FileBridge {
         @JavascriptInterface
         public void save(final String dataUrl, final String suggestedName) {

@@ -30,6 +30,9 @@ import registerStock from '../../shared/routes/stock.js';
 import registerMedicines from '../../shared/routes/medicines.js';
 import registerAssistant from '../../shared/routes/assistant.js';
 import registerFileSync from '../../shared/routes/file-sync.js';
+// The half of syncing a clinic server answers. A phone runs it so another
+// phone can join this one over the clinic Wi-Fi, with no computer between.
+import registerSyncServer from '../../shared/routes/sync.js';
 
 import { runSync, registerDevice, syncSummary } from '../../shared/lib/sync-client.js';
 import {
@@ -47,7 +50,7 @@ for (const register of [
   registerProcedures, registerClinical, registerInvoices, registerPayments,
   registerExpenses, registerReports, registerMessages, registerLicence,
   registerAttachments, registerStock, registerMedicines, registerAssistant,
-  registerFileSync,
+  registerFileSync, registerSyncServer,
 ]) register(router);
 
 router.get('/api/health', async (ctx) => {

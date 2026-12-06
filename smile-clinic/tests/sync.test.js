@@ -1279,3 +1279,150 @@ describe('two phones with nothing between them', () => {
     }
   });
 });
+
+/**
+ * One phone acting as the clinic for another, with no computer anywhere.
+ *
+ * The routes a clinic server answers are the same files a phone now carries,
+ * so the thing to establish here is the rule that makes that safe: a device
+ * is either a clinic or part of one, never both. `server_seq` is a single
+ * line of changes handed out by one device; a phone relaying for a third
+ * would be numbering another clinic's ledger with its own counter, and no
+ * later sync could put that right.
+ */
+/** Calls a sync route directly against one device's database. */
+async function callSyncRoute(name, method, path, body) {
+  setDriver(devices.get(name));
+  const { Router } = await import('../server/lib/http.js');
+  const register = (await import('../server/routes/sync.js')).default;
+  const router = new Router();
+  register(router);
+  const matched = router.match(method, path);
+  assert.ok(matched, `no route for ${method} ${path}`);
+
+  let status = 200;
+  let payload = null;
+  const res = {
+    setHeader() {}, writeHead(code) { status = code; },
+    end(text) { payload = text ? JSON.parse(text) : null; },
+  };
+  const user = q.get("SELECT * FROM users WHERE role = 'admin' AND active = 1 LIMIT 1");
+  try {
+    await matched.route.handler({
+      req: { method, headers: {} },
+      res,
+      user: user ? { ...user, permissions: ['*'] } : null,
+      params: matched.params,
+      query: new URLSearchParams(),
+      body: body || {},
+    });
+  } catch (err) {
+    return { status: err.status || 500, body: { error: err.message } };
+  }
+  return { status, body: payload };
+}
+
+describe('a phone as the clinic', () => {
+  const callSync = callSyncRoute;
+  test('a phone that has not joined anything can be the clinic', async () => {
+    // A phone of its own: the shared one has long since joined the server.
+    makeDevice('lone-phone');
+    const now = new Date().toISOString();
+    insert('users', {
+      name: 'Owner', email: 'owner@clinic.local',
+      password_hash: 'x', role: 'admin', color: '#000', active: 1,
+      created_at: now, updated_at: now,
+    });
+    setDriver(devices.get('lone-phone'));
+    saveKey(clinicLicence);
+
+    const paired = await callSync('lone-phone', 'POST', '/api/sync/pair', { name: 'Her phone' });
+    assert.equal(paired.status, 201, JSON.stringify(paired.body));
+    assert.match(paired.body.pairing_code, /^[A-Z0-9]{6}$/);
+
+    const joined = await callSync('lone-phone', 'POST', '/api/sync/register',
+      { pairing_code: paired.body.pairing_code, name: 'Her phone' });
+    assert.equal(joined.status, 201, JSON.stringify(joined.body));
+    assert.ok(joined.body.device_token, 'the other phone got no token');
+  });
+
+  test('a phone that is part of a clinic will not be one', async () => {
+    setDriver(devices.get('phone'));
+    const before = q.get('SELECT device_token FROM sync_state WHERE id = 1')?.device_token;
+    q.run("UPDATE sync_state SET device_token = 'joined-elsewhere' WHERE id = 1");
+    try {
+      for (const [method, path, body] of [
+        ['POST', '/api/sync/pair', { name: 'x' }],
+        ['POST', '/api/sync/register', { pairing_code: 'ABC123' }],
+        ['POST', '/api/sync/pull', { device_token: 'anything', since: 0 }],
+        ['POST', '/api/sync/push', { device_token: 'anything', changes: [] }],
+      ]) {
+        const answer = await callSync('phone', method, path, body);
+        assert.equal(answer.status, 403, `${path} answered ${answer.status}`);
+        assert.match(answer.body.error, /already part of another clinic/);
+      }
+    } finally {
+      setDriver(devices.get('phone'));
+      q.run('UPDATE sync_state SET device_token = ? WHERE id = 1', before || '');
+    }
+  });
+});
+
+/**
+ * A batch is limited by what it weighs, not only by how many rows it holds.
+ *
+ * An x-ray lives as text on its own row, so two hundred rows can be two
+ * hundred megabytes. On a phone acting as the clinic that reply has to cross
+ * from the page to the socket in one piece, and it does not survive the trip.
+ */
+describe('a batch too heavy to send at once', () => {
+  test('heavy rows are split across pulls, and all of them arrive', async () => {
+    use('server');
+    const now = new Date().toISOString();
+    const patientId = insert('patients', {
+      code: 'P-X-9001', first_name: 'Heavy', last_name: 'Records',
+      created_at: now, updated_at: now,
+    });
+
+    // Four of these is six megabytes against a four megabyte ceiling, so it
+    // cannot come across in one batch however many rows are allowed.
+    const image = `data:image/jpeg;base64,${'A'.repeat(1_500_000)}`;
+    for (let i = 0; i < 4; i += 1) {
+      insert('attachments', {
+        patient_id: patientId, kind: 'xray', caption: `plate ${i}`,
+        mime: 'image/jpeg', bytes: image.length, data: image,
+        created_at: now, updated_at: now,
+      });
+    }
+
+    const device = makeDevice('xray-phone');
+    // Invited the way an administrator would, straight at the route, because
+    // an HTTP call here would need a signed-in session as well.
+    const invited = await callSyncRoute('server', 'POST', '/api/sync/pair',
+      { name: 'X-ray phone' });
+    assert.equal(invited.status, 201, JSON.stringify(invited.body));
+    const code = invited.body.pairing_code;
+
+    let pulls = 0;
+    const counting = (url, options) => {
+      if (String(url).includes('/api/sync/pull')) pulls += 1;
+      return bridge(device, url, options);
+    };
+
+    setDriver(device);
+    await registerDevice({ serverUrl: base, pairingCode: code, name: 'X-ray phone',
+      fetchImpl: counting });
+    setDriver(device);
+    await runSync({ fetchImpl: counting });
+
+    setDriver(device);
+    const landed = q.all(
+      "SELECT caption, length(data) AS size FROM attachments WHERE caption LIKE 'plate %'"
+      + ' ORDER BY caption');
+    assert.equal(landed.length, 4, 'not every x-ray came across');
+    for (const row of landed) {
+      assert.equal(row.size, image.length, `${row.caption} arrived truncated`);
+    }
+    assert.ok(pulls >= 3, `six megabytes came across in ${pulls} pull(s); the cap did nothing`);
+  });
+});

@@ -1308,8 +1308,9 @@ async function syncCard() {
         field('Clinic server address', address),
         field('Pairing code', code),
       ]),
-      el('p', { class: 'field-hint', text: t('On the clinic computer: Settings \u2192 Devices \u2192 Add a device. '
-        + 'It shows a six-character code that lasts fifteen minutes.') }),
+      el('p', { class: 'field-hint', text: t('On the clinic computer \u2014 or on the phone that '
+        + 'is the clinic \u2014 open Settings \u2192 Devices \u2192 Add a device. It shows a '
+        + 'six-character code that lasts fifteen minutes, and the address to type here.') }),
       el('div', { class: 'row mt' }, [
         el('button', {
           class: 'btn btn-primary', type: 'button', text: t('Join this clinic'),
@@ -1413,11 +1414,114 @@ async function syncCard() {
   ]);
 }
 
+/**
+ * This phone as the clinic the others join.
+ *
+ * A practice with a computer has somewhere for its phones to meet. One
+ * without has nothing, and until now the only way to get a record from one
+ * phone to another was to carry a file by hand — which cannot sensibly carry
+ * a member of staff's sign-in, the one thing a second phone needs before it
+ * is any use to anybody. This is that, over the clinic's own Wi-Fi.
+ *
+ * Shown only inside the Android app, and only where this copy holds the
+ * records: there is nothing to serve from a window onto a computer.
+ */
+async function phoneClinicCard(reload) {
+  if (!isLocalMode()) return el('span');
+
+  let bridge = null;
+  let joined = false;
+  try {
+    const [{ phoneServer }, { localSyncSummary }] = await Promise.all([
+      import('../local/serve.js'), import('../local/client.js'),
+    ]);
+    bridge = phoneServer();
+    joined = Boolean((await localSyncSummary())?.connected);
+  } catch {
+    return el('span');
+  }
+  if (!bridge) return el('span');
+
+  // One device cannot be two clinics. A phone that has joined one keeps its
+  // place in that clinic's ledger; other devices join the same clinic.
+  if (joined) {
+    return el('div', { class: 'card' }, [
+      el('div', { class: 'card-head' }, [el('h2', { text: t('Other phones') })]),
+      el('div', { class: 'card-body' }, [
+        el('p', { class: 'small muted', text: t('This phone is part of a clinic already. '
+          + 'Join other phones to that same clinic, not to this one.') }),
+      ]),
+    ]);
+  }
+
+  const running = bridge.running();
+  const address = bridge.address();
+  const body = [
+    el('p', { class: 'small muted', text: t('With no computer in the practice, one phone can be the '
+      + 'clinic and the others join it. Everything crosses by itself over your '
+      + 'Wi-Fi \u2014 patients, appointments, the money and the staff sign-ins.') }),
+  ];
+
+  if (running) {
+    body.push(
+      el('div', { class: 'ok-chip' }, t('This phone is the clinic. Leave it open.')),
+      el('p', { class: 'small muted mt', text: t('On the other phone: Settings \u2192 Clinic, '
+        + 'then type this address and a code from "+ Add a device" below.') }),
+      el('div', {
+        class: 'mono strong center',
+        style: { fontSize: '26px', margin: '14px 0', color: 'var(--accent)' },
+        text: address || t('no Wi-Fi'),
+      }),
+      address
+        ? el('p', { class: 'field-hint center', text: t('Both phones must be on the same Wi-Fi.') })
+        : el('div', { class: 'alert-chip' }, t('\u26a0 This phone is not on a Wi-Fi network, '
+          + 'so nothing can reach it. Join the clinic\u2019s Wi-Fi, or share this '
+          + 'phone\u2019s hotspot and connect the other phone to it.')),
+      el('p', { class: 'field-hint',
+        text: t('{n} request(s) answered. The screen stays on while this is switched on, '
+          + 'because a sleeping phone stops answering halfway.', { n: bridge.served() }) }),
+    );
+  } else {
+    body.push(el('p', { class: 'field-hint', text: t('Nothing can reach this phone until you '
+      + 'switch it on, and it switches itself off when the app is closed.') }));
+  }
+
+  if (bridge.problem()) {
+    body.push(el('div', { class: 'alert-chip' }, `\u26a0 ${bridge.problem()}`));
+  }
+
+  body.push(el('div', { class: 'row mt' }, [
+    el('button', {
+      class: running ? 'btn btn-sm' : 'btn btn-primary',
+      type: 'button',
+      text: running ? t('Stop') : t('Let other phones join this one'),
+      onClick: async (event) => {
+        event.target.disabled = true;
+        if (running) {
+          bridge.stop();
+          toast(t('Other phones can no longer reach this one'));
+        } else if (!bridge.start()) {
+          toast(bridge.problem() || t('This phone could not start listening'), 'error');
+        } else {
+          toast(t('Other phones can join this one now'), 'success');
+        }
+        await reload();
+      },
+    }),
+  ]));
+
+  return el('div', { class: 'card' }, [
+    el('div', { class: 'card-head' }, [el('h2', { text: t('Let other phones join this one') })]),
+    el('div', { class: 'card-body' }, body),
+  ]);
+}
+
 /** On the clinic server: which devices are joined, and the shared ledger. */
 async function syncTab(reload) {
   const { devices, server_seq: serverSeq, pending } = await api.syncDevices();
 
   return el('div', { class: 'stack' }, [
+    await phoneClinicCard(reload),
     el('div', { class: 'grid grid-3' }, [
       tile('Joined devices', String(devices.filter((d) => !d.revoked).length)),
       tile('Shared changes', String(serverSeq)),

@@ -22,12 +22,45 @@ import { licenceState, storedKey } from '../lib/licence-state.js';
 const MAX_BATCH = 500;
 const PAIRING_MINUTES = 15;
 
+/**
+ * How much one batch may weigh, as well as how many rows it may hold.
+ *
+ * An x-ray is stored as text on the row itself, so a few hundred rows is not
+ * a few hundred kilobytes — it can be a few hundred megabytes, and a count on
+ * its own is no limit at all. It matters most where there is no computer: a
+ * phone acting as the clinic answers through its own page, and a reply that
+ * large does not survive the trip. A batch always carries at least one row,
+ * so a single large x-ray still moves; it just travels alone.
+ */
+const MAX_BATCH_BYTES = 4 * 1024 * 1024;
+
+/**
+ * This install is nobody's clinic if it is already part of one.
+ *
+ * A phone can hold these routes as well as the client half, which is how one
+ * phone acts as the clinic for another over the Wi-Fi with no computer in the
+ * practice at all. What it must never do is both at once: `server_seq` is a
+ * single line of changes handed out by one device, so a phone relaying for a
+ * third would be numbering someone else's ledger with its own counter, and
+ * the two would drift apart in a way no later sync could reconcile.
+ *
+ * The clinic computer never has a device token, so this is a no-op there.
+ */
+function refuseIfJoined() {
+  const joined = q.get('SELECT device_token FROM sync_state WHERE id = 1')?.device_token;
+  if (joined) {
+    throw forbidden('This device is already part of another clinic, so other devices '
+      + 'cannot join it. Join them to the same clinic instead.');
+  }
+}
+
 export default function register(router) {
   /**
    * Starts pairing. An administrator asks for a code here and reads it out to
    * whoever is holding the phone.
    */
   router.post('/api/sync/pair', async (ctx) => {
+    refuseIfJoined();
     requirePermission(ctx.user, 'sync:manage');
 
     // A licence says how many devices a clinic may run. Counted here, at the
@@ -79,6 +112,7 @@ export default function register(router) {
    * reaches it. The code is the proof, and it is single-use and short-lived.
    */
   router.post('/api/sync/register', async (ctx) => {
+    refuseIfJoined();
     const code = str(ctx.body, 'pairing_code', { max: 20 });
     if (!code) throw badRequest('Enter the pairing code shown on the clinic computer');
 
@@ -137,6 +171,7 @@ export default function register(router) {
    * back too, harmlessly: applying a change it already has is a no-op.
    */
   router.post('/api/sync/pull', async (ctx) => {
+    refuseIfJoined();
     const device = await authenticateDevice(ctx);
     flushServerOutbox();
 
@@ -148,8 +183,17 @@ export default function register(router) {
          FROM sync_changes WHERE server_seq > ? ORDER BY server_seq LIMIT ?`,
       since, limit + 1,
     );
-    const hasMore = rows.length > limit;
-    const page = hasMore ? rows.slice(0, limit) : rows;
+
+    let weight = 0;
+    const page = [];
+    for (const row of rows) {
+      if (page.length >= limit) break;
+      weight += (row.payload || '').length;
+      if (page.length && weight > MAX_BATCH_BYTES) break;
+      page.push(row);
+    }
+    // More to come if the query found rows beyond this page, by either limit.
+    const hasMore = rows.length > page.length;
 
     touchDevice(device.id);
     json(ctx.res, 200, {
@@ -179,6 +223,7 @@ export default function register(router) {
    * id so every device reaches the same answer.
    */
   router.post('/api/sync/push', async (ctx) => {
+    refuseIfJoined();
     const device = await authenticateDevice(ctx);
     flushServerOutbox();
 
