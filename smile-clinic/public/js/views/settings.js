@@ -623,7 +623,8 @@ async function usersTab(reload) {
         ]) },
         { title: t('Email'), render: (u) => el('span', { class: 'small' }, u.email) },
         { title: t('Role'), render: (u) => el('span', { class: 'badge badge-accent',
-          text: u.restricted_to === 'appointments' ? t('appointments only') : u.role }) },
+          text: { appointments: t('appointments only'),
+            no_books: t('front desk, no finances') }[u.restricted_to] || u.role }) },
         { title: '', class: 'num', render: (u) => (editable
           ? el('button', {
             class: 'btn btn-sm', text: t('Reset password'),
@@ -642,11 +643,18 @@ async function usersTab(reload) {
       ], [
         { role: 'admin', summary: 'Everything, including staff accounts and clinic settings.' },
         { role: 'dentist', summary: 'Patients, schedule, odontogram and treatments. Reads billing.' },
-        { role: 'receptionist', summary: 'Patients, schedule, invoices and payments. No clinical edits.' },
+        { role: 'receptionist',
+          summary: 'Patients, schedule, invoices and payments. Writes up what '
+            + 'treatment was done; reads the odontogram but does not chart it.' },
         { role: 'accountant', summary: 'Invoices, payments, expenses and reports. Reads patients.' },
         { role: 'appointments only',
           summary: 'The diary and the people in it, and nothing else. '
             + 'No balances, no invoices, no clinical notes, no reports.' },
+        { role: 'front desk, no clinic finances',
+          summary: 'Everything a receptionist does \u2014 the diary, the records, '
+            + 'writing up treatments, and who has not paid and how much. Not '
+            + 'what the practice earned or spent, and cannot alter a bill or '
+            + 'record a payment.' },
       ])),
     ]),
   ]);
@@ -669,9 +677,8 @@ function userDialog({ user, onSaved }) {
         { value: 'receptionist', label: t('Receptionist') },
         { value: 'accountant', label: t('Accountant') },
         { value: 'appointments', label: t('Appointments only') },
-      ], user?.restricted_to === 'appointments'
-        ? 'appointments'
-        : (user?.role || 'receptionist'))),
+        { value: 'no_books', label: t('Front desk, no clinic finances') },
+      ], user?.restricted_to ? user.restricted_to : (user?.role || 'receptionist'))),
       field('Calendar colour', input('color', { type: 'color', value: user?.color || '#2f7d8c' })),
       field('Phone', input('phone', { value: user?.phone || '' })),
     ]),
@@ -688,8 +695,8 @@ function userDialog({ user, onSaved }) {
     // The list offers "Appointments only" where a role goes, because that is
     // how whoever is making the account thinks of it. Underneath it is a
     // restriction laid over an ordinary front-desk account.
-    const payload = data.role === 'appointments'
-      ? { ...data, role: 'receptionist', restricted_to: 'appointments' }
+    const payload = ['appointments', 'no_books'].includes(data.role)
+      ? { ...data, role: 'receptionist', restricted_to: data.role }
       : { ...data, restricted_to: '' };
 
     if (editing) await api.updateUser(user.id, payload);

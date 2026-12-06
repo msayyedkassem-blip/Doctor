@@ -2,7 +2,7 @@ import { t } from '../i18n.js';
 import { api } from '../api.js';
 import {
   el, clear, money, fmtDate, table, emptyState, loading, todayISO, startOfMonth, addDays,
-  input, methodLabel,
+  input, methodLabel, can,
 } from '../ui.js';
 import { whatsappButton } from './whatsapp.js';
 
@@ -41,11 +41,16 @@ export default async function reports(ctx) {
     ]),
   ]);
 
-  const tabs = el('div', { class: 'tabs' }, [
-    ['financial', 'Financial summary'],
-    ['receivables', 'Who owes us'],
+  // "Who owes us" is the front desk's job; the financial summary is the
+  // practice's own figures and is not offered to an account kept out of them.
+  const available = [
+    can('reports:financial') ? ['financial', 'Financial summary'] : null,
+    can('invoices:read') ? ['receivables', 'Who owes us'] : null,
     ['schedule', 'Schedule performance'],
-  ].map(([id, label]) => el('button', {
+  ].filter(Boolean);
+  if (!available.some(([id]) => id === range.tab)) range.tab = available[0][0];
+
+  const tabs = el('div', { class: 'tabs' }, available.map(([id, label]) => el('button', {
     class: `tab ${range.tab === id ? 'active' : ''}`,
     text: label,
     onClick: (event) => {

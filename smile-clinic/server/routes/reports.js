@@ -50,18 +50,22 @@ export default function register(router) {
 
     // The dashboard is the first screen anybody lands on, and it is the one
     // place the day's takings, the outstanding total, the cashflow and the
-    // latest payments all sit together. An account that may not read an
-    // invoice is sent the diary and the counts, and none of the rest.
-    const money = can(ctx.user, 'invoices:read');
+    // latest payments all sit together. They are not one thing: a front desk
+    // chasing a debt needs to know what is outstanding, and has no business
+    // knowing what the practice took this month.
+    const owed = can(ctx.user, 'invoices:read');
+    const books = can(ctx.user, 'reports:financial');
 
     json(ctx.res, 200, {
       date: day,
       appointments: todaysAppointments,
       kpis: {
-        ...(money ? {
+        ...(books ? {
           collected_today_cents: collected(day, day),
           collected_month_cents: collected(monthStart, day),
           expenses_month_cents: spent(monthStart, day),
+        } : {}),
+        ...(owed ? {
           outstanding_cents: outstanding,
           unpaid_invoices: q.get(
             `SELECT COUNT(*) AS n FROM invoices WHERE status IN ('issued','partial')`).n,
@@ -78,19 +82,23 @@ export default function register(router) {
             `SELECT COUNT(*) AS n FROM treatments WHERE status = 'planned'`).n,
         } : {}),
       },
-      recent_payments: money ? q.all(
+      recent_payments: books ? q.all(
         `SELECT p.*, pa.first_name || ' ' || pa.last_name AS patient_name, i.number AS invoice_number
            FROM payments p
            JOIN patients pa ON pa.id = p.patient_id
            LEFT JOIN invoices i ON i.id = p.invoice_id
           ORDER BY p.created_at DESC LIMIT 8`) : [],
-      revenue_series: money ? revenueSeries(addDays(day, -29), day) : [],
+      revenue_series: books ? revenueSeries(addDays(day, -29), day) : [],
     });
   });
 
   /** Money in, money out, and what is still owed, over a date range. */
   router.get('/api/reports/financial', async (ctx) => {
     requirePermission(ctx.user, 'reports:read');
+    // What the practice earned and spent, which is not the same question as
+    // what a patient owes. The receivables report below stays open to a desk
+    // that has to chase a debt.
+    requirePermission(ctx.user, 'reports:financial');
     const { from, to } = range(ctx.query);
 
     const collections = q.get(
@@ -163,6 +171,7 @@ export default function register(router) {
   /** Who owes what, oldest first. */
   router.get('/api/reports/receivables', async (ctx) => {
     requirePermission(ctx.user, 'reports:read');
+    requirePermission(ctx.user, 'invoices:read');
     const rows = q.all(
       `SELECT i.id, i.number, i.issued_at, i.due_at, i.status, i.total_cents,
               p.id AS patient_id, p.code AS patient_code, p.phone AS patient_phone,
@@ -224,6 +233,12 @@ export default function register(router) {
   /** CSV exports so the numbers can go straight to a spreadsheet or accountant. */
   router.get('/api/reports/export/:kind', async (ctx) => {
     requirePermission(ctx.user, 'reports:read');
+    // An export is the same figures in another shape, so it asks the same.
+    if (['expenses', 'payments'].includes(ctx.params.kind)) {
+      requirePermission(ctx.user, 'reports:financial');
+    } else if (!['appointments', 'patients'].includes(ctx.params.kind)) {
+      requirePermission(ctx.user, 'invoices:read');
+    }
     const { from, to } = range(ctx.query);
     const kind = ctx.params.kind;
 

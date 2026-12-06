@@ -1655,3 +1655,125 @@ describe('an account limited to appointments', () => {
       'the administrator stopped seeing balances');
   });
 });
+
+/**
+ * A front desk that chases debts but never sees the practice's books.
+ *
+ * Two different kinds of money, and a desk needs one of them. Who has not
+ * paid and how much is the job; what the practice earned this month, what it
+ * spent and whether it is up or down is not.
+ */
+describe('a front desk kept out of the clinic finances', () => {
+  let patientId;
+  let invoiceId;
+
+  before(async () => {
+    const made = await post('/api/patients', {
+      first_name: 'Owes', last_name: 'Money', phone: '03999111',
+    });
+    patientId = made.body.patient.id;
+
+    // `unit_price` is a plain amount; invoices are issued as they are made.
+    const invoice = await post('/api/invoices', {
+      patient_id: patientId,
+      items: [{ description: 'Crown', quantity: 1, unit_price: 400 }],
+    });
+    assert.equal(invoice.status, 201, JSON.stringify(invoice.body));
+    invoiceId = invoice.body.invoice.id;
+
+    await post('/api/users', {
+      name: 'Front Desk', email: 'frontdesk@test.local', password: 'desk123456',
+      role: 'receptionist', restricted_to: 'no_books',
+    });
+    await login('frontdesk@test.local', 'desk123456', 'fd');
+  });
+
+  test('it can see who has not paid, and how much', async () => {
+    const list = await get('/api/patients', { as: 'fd' });
+    const owing = list.body.patients.find((p) => p.id === patientId);
+    assert.ok(owing, 'the patient is missing');
+    assert.equal(owing.balance_cents, 40000, 'it cannot see what is owed');
+
+    const summary = await get(`/api/patients/${patientId}/summary`, { as: 'fd' });
+    assert.equal(summary.body.patient.balance_cents, 40000);
+    assert.ok(summary.body.invoices.length > 0, 'it cannot see the invoice');
+
+    const owed = await get('/api/reports/receivables', { as: 'fd' });
+    assert.equal(owed.status, 200, '"who owes us" is exactly this job');
+    assert.ok(JSON.stringify(owed.body).includes('40000'));
+  });
+
+  test('and read the record, and write down what was done', async () => {
+    assert.equal((await get(`/api/patients/${patientId}/chart`, { as: 'fd' })).status, 200);
+    const procedures = await get('/api/procedures', { as: 'fd' });
+    const procedure = procedures.body.procedures[0];
+    const noted = await post('/api/treatments', {
+      patient_id: patientId, procedure_id: procedure.id, tooth: 36,
+      status: 'completed', notes: 'Scale and polish, noted at the desk',
+    }, { as: 'fd' });
+    assert.equal(noted.status, 201, JSON.stringify(noted.body));
+    const treatments = await get(`/api/treatments?patient_id=${patientId}`, { as: 'fd' });
+    assert.equal(treatments.status, 200);
+  });
+
+  test('but not what the practice earned or spent', async () => {
+    assert.equal((await get('/api/reports/financial', { as: 'fd' })).status, 403,
+      'the financial summary was readable');
+    assert.equal((await get('/api/expenses', { as: 'fd' })).status, 403,
+      'the expenses were readable');
+    assert.equal((await get('/api/reports/export/expenses', { as: 'fd' })).status, 403);
+    assert.equal((await get('/api/reports/export/payments', { as: 'fd' })).status, 403);
+  });
+
+  test('the dashboard shows the debt and not the takings', async () => {
+    const home = await get('/api/dashboard', { as: 'fd' });
+    assert.equal(home.status, 200);
+    const k = home.body.kpis;
+    assert.ok(k.outstanding_cents > 0, 'it should see what is outstanding');
+    assert.ok(k.unpaid_invoices > 0, 'and how many bills are unpaid');
+    assert.equal(k.collected_today_cents, undefined, 'the day’s takings were sent');
+    assert.equal(k.collected_month_cents, undefined, 'the month’s takings were sent');
+    assert.equal(k.expenses_month_cents, undefined, 'the spending was sent');
+    assert.deepEqual(home.body.recent_payments, [], 'the latest payments were sent');
+    assert.deepEqual(home.body.revenue_series, [], 'the cash flow was sent');
+  });
+
+  test('and it cannot change what anybody owes', async () => {
+    assert.equal((await post('/api/payments', {
+      patient_id: patientId, invoice_id: invoiceId,
+      amount_cents: 40000, method: 'cash',
+    }, { as: 'fd' })).status, 403, 'it recorded a payment');
+
+    assert.equal((await post(`/api/invoices/${invoiceId}/void`,
+      { reason: 'nope' }, { as: 'fd' })).status, 403, 'it voided a bill');
+
+    assert.equal((await post('/api/invoices', {
+      patient_id: patientId,
+      items: [{ description: 'x', quantity: 1, unit_price: 1 }],
+    }, { as: 'fd' })).status, 403, 'it raised a bill');
+
+    // And the debt is still the debt.
+    const after = await get(`/api/patients/${patientId}`, { as: 'fd' });
+    assert.equal(after.body.patient.balance_cents, 40000);
+  });
+
+  test('it cannot lift its own restriction either', async () => {
+    const me = await get('/api/auth/me', { as: 'fd' });
+    assert.equal((await put(`/api/users/${me.body.user.id}`, {
+      name: 'Front Desk', email: 'frontdesk@test.local',
+      role: 'admin', restricted_to: '',
+    }, { as: 'fd' })).status, 403);
+  });
+
+  test('a full receptionist is unaffected by any of this', async () => {
+    await post('/api/users', {
+      name: 'Full Desk', email: 'fulldesk@test.local', password: 'full123456',
+      role: 'receptionist',
+    });
+    await login('fulldesk@test.local', 'full123456', 'full');
+    assert.equal((await get('/api/reports/financial', { as: 'full' })).status, 200);
+    assert.equal((await get('/api/expenses', { as: 'full' })).status, 200);
+    const home = await get('/api/dashboard', { as: 'full' });
+    assert.ok(home.body.kpis.collected_month_cents !== undefined);
+  });
+});

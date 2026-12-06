@@ -44,3 +44,4 @@ export function statusFromBalance(total, paid, current) {
   if (paid >= total) return 'paid';
   return 'partial';
 }
+

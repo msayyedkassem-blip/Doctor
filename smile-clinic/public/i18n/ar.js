@@ -384,6 +384,8 @@ export const AR = {
   '↓ Save a backup file': '↓ حفظ نسخة احتياطية',
   'Backup saved': 'تم حفظ النسخة الاحتياطية',
   'Appointments only': 'المواعيد فقط',
+  'Front desk, no clinic finances': 'الاستقبال، بدون حسابات العيادة',
+  'front desk, no finances': 'استقبال، بدون حسابات',
   'appointments only': 'المواعيد فقط',
   'No computer? Pass a file instead': 'لا يوجد حاسوب؟ مرّر ملفاً بدلاً من ذلك',
   'Two phones cannot join each other directly. Instead, make a file of what changed here, send it however you like — WhatsApp, a cable — and open it on the other phone. Do the same the other way round and both are up to date. Records are merged, never replaced.':

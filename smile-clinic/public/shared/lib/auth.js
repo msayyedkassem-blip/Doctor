@@ -108,13 +108,19 @@ const PERMISSIONS = {
   admin: ['*'],
   dentist: [
     'patients:*', 'appointments:*', 'clinical:*', 'treatments:*',
-    'procedures:read', 'invoices:read', 'payments:read', 'reports:read', 'users:read',
+    'procedures:read', 'invoices:read', 'payments:read', 'reports:read',
+    'reports:financial', 'users:read',
     'messages:read', 'messages:write', 'stock:*',
   ],
   receptionist: [
-    'patients:*', 'appointments:*', 'clinical:read', 'treatments:read',
+    // Writing up what was done is desk work in a small clinic: the dentist
+    // says it, somebody at the front writes it down. Reading the odontogram
+    // stays read-only — the chart itself is the dentist's.
+    'patients:*', 'appointments:*', 'clinical:read',
+    'treatments:read', 'treatments:write',
     'procedures:read', 'invoices:*', 'payments:*', 'expenses:read',
-    'reports:read', 'users:read', 'messages:read', 'messages:write', 'stock:*',
+    'reports:read', 'reports:financial', 'users:read',
+    'messages:read', 'messages:write', 'stock:*',
   ],
   accountant: [
     'patients:read', 'appointments:read', 'treatments:read', 'procedures:read',
@@ -140,13 +146,61 @@ const APPOINTMENTS_ONLY = new Set([
   'messages:read', 'messages:write',
 ]);
 
+/**
+ * What the money is.
+ *
+ * Everything an account can do in this clinic, so that a restriction phrased
+ * as "all of it except the money" can be written down as exactly that rather
+ * than as a list of what is left, which would quietly stop granting anything
+ * added later.
+ */
+const ALL_PERMISSIONS = [
+  'appointments:read', 'appointments:write', 'appointments:delete',
+  'patients:read', 'patients:write', 'patients:delete',
+  'clinical:read', 'clinical:write',
+  'treatments:read', 'treatments:write',
+  'procedures:read', 'procedures:write',
+  'invoices:read', 'invoices:write', 'invoices:void',
+  'payments:read', 'payments:write', 'payments:delete',
+  'expenses:read', 'expenses:write',
+  'reports:read', 'reports:financial',
+  'messages:read', 'messages:write', 'messages:manage',
+  'stock:read', 'stock:write',
+  'users:read', 'users:write',
+  'settings:write', 'sync:manage',
+];
+
+/**
+ * The clinic's own books, as opposed to what a patient owes.
+ *
+ * These are two different kinds of money and a front desk needs one of them.
+ * Somebody chasing a debt has to know who has not paid and how much, which
+ * means the balances, the invoices and what has been paid against them. What
+ * the practice itself earned this month, what it spent, and whether it is up
+ * or down are a different question, and not the desk's.
+ *
+ * Changing anything about money is also out: this is an account that reads a
+ * balance, not one that writes one off.
+ */
+const THE_BOOKS = new Set([
+  'expenses:read', 'expenses:write',
+  'invoices:write', 'invoices:void',
+  'payments:write', 'payments:delete',
+  'reports:financial',
+]);
+
+/** Each restriction, as a question asked of one permission. */
+const RESTRICTIONS = {
+  appointments: (permission) => APPOINTMENTS_ONLY.has(permission),
+  no_books: (permission) => !THE_BOOKS.has(permission),
+};
+
 export function can(user, permission) {
   if (!user) return false;
   // A restriction is applied before the role, and applies to an administrator
   // exactly as it does to anybody else.
-  if (user.restricted_to === 'appointments' && !APPOINTMENTS_ONLY.has(permission)) {
-    return false;
-  }
+  const allows = RESTRICTIONS[user.restricted_to];
+  if (allows && !allows(permission)) return false;
   const granted = PERMISSIONS[user.role] || [];
   if (granted.includes('*')) return true;
   const [resource] = permission.split(':');
@@ -174,11 +228,14 @@ export function requirePermission(user, permission) {
 export function permissionsFor(user) {
   const role = typeof user === 'string' ? user : user?.role;
   const granted = PERMISSIONS[role] || [];
-  const restricted = typeof user === 'object' && user?.restricted_to === 'appointments';
-  if (!restricted) return granted;
-  // Spelled out rather than starred: the app is told exactly what is left.
-  return [...APPOINTMENTS_ONLY].filter((permission) =>
-    granted.includes('*')
+  const allows = typeof user === 'object' && RESTRICTIONS[user?.restricted_to];
+  if (!allows) return granted;
+
+  // Spelled out rather than starred: the app is told exactly what is left,
+  // which also means a restricted administrator's '*' has to be expanded
+  // instead of handed over whole.
+  const byRole = (permission) => granted.includes('*')
     || granted.includes(permission)
-    || granted.includes(`${permission.split(':')[0]}:*`));
+    || granted.includes(`${permission.split(':')[0]}:*`);
+  return ALL_PERMISSIONS.filter((permission) => byRole(permission) && allows(permission));
 }

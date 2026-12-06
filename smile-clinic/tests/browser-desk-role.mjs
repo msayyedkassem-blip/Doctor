@@ -11,6 +11,12 @@
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE || 'http://localhost:4700';
+// 'appointments' = the diary and nothing else.
+// 'no_books'     = everything a desk does, minus the practice's own figures.
+const ROLE = process.env.ROLE || 'appointments';
+// A fresh address each run, so a second run against the same clinic does not
+// trip over the account the first one made.
+const EMAIL = `${ROLE}-${Date.now().toString(36)}@clinic.local`;
 const browser = await chromium.launch(
   process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const fails = [];
@@ -35,22 +41,78 @@ await admin.waitForSelector('button:has-text("Add user")', { timeout: 15000 });
 await admin.click('button:has-text("Add user")');
 await admin.waitForSelector('.modal input[name="name"]', { timeout: 15000 });
 await admin.fill('.modal input[name="name"]', 'Desk Only');
-await admin.fill('.modal input[name="email"]', 'desk@clinic.local');
-await admin.selectOption('.modal select[name="role"]', 'appointments');
+await admin.fill('.modal input[name="email"]', EMAIL);
+await admin.selectOption('.modal select[name="role"]', ROLE);
 await admin.fill('.modal input[name="password"]', 'deskonly12345');
 await admin.click('.modal-foot .btn-primary');
-await admin.waitForSelector('.modal', { state: 'detached', timeout: 20000 });
-note(true, 'the administrator can create an "Appointments only" account');
+await admin.waitForSelector('.modal', { state: 'detached', timeout: 20000 })
+  .catch(async () => {
+    const why = (await admin.textContent('body')).replace(/\s+/g, ' ').slice(-200);
+    throw new Error(`the account was not created -> ${why}`);
+  });
+note(true, `the administrator can create a "${ROLE}" account`);
 
 const listed = await admin.textContent('tbody');
 note(/appointments only/i.test(listed), 'the staff list says the account is limited');
 
 // ---- and that account signs in -------------------------------------------
 const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-await signIn(desk, 'desk@clinic.local', 'deskonly12345');
+await signIn(desk, EMAIL, 'deskonly12345');
 note(true, 'it can sign in');
 
 const nav = await desk.$$eval('.nav-item', (items) => items.map((i) => i.dataset.nav));
+
+if (ROLE === 'no_books') {
+  // She chases debts, so the money a patient owes must be there — and the
+  // practice's own figures must not.
+  await desk.waitForSelector('.content', { timeout: 20000 });
+  await desk.waitForTimeout(1500);
+  const home = await desk.textContent('.content');
+  note(/Outstanding/i.test(home), 'the dashboard shows what is outstanding');
+  note(!/Collected today|Latest payments|Cash flow|This month/i.test(home),
+    'and none of the practice\u2019s own figures');
+
+  await desk.click('[data-nav="patients"]');
+  await desk.waitForSelector('.content table tbody tr', { timeout: 20000 });
+  await desk.waitForTimeout(800);
+  const heads = await desk.$$eval('.content th', (th) => th.map((h) => h.textContent.trim()));
+  note(heads.includes('Balance'), `she can see who owes (${heads.join(', ')})`);
+
+  await desk.click('[data-nav="reports"]');
+  await desk.waitForSelector('.tabs', { timeout: 20000 });
+  await desk.waitForTimeout(1200);
+  const reportTabs = await desk.$$eval('.tab', (t) => t.map((x) => x.textContent.trim()));
+  note(reportTabs.some((x) => /owes/i.test(x)), `"Who owes us" is there (${reportTabs.join(', ')})`);
+  note(!reportTabs.some((x) => /financial/i.test(x)), 'the financial summary is not');
+
+  note(!nav.includes('expenses'), `no expenses in the menu (${nav.join(', ')})`);
+
+  await desk.click('[data-nav="patients"]');
+  await desk.waitForSelector('.content table tbody tr', { timeout: 20000 });
+  await desk.click('.content tbody tr');
+  await desk.waitForSelector('.tabs', { timeout: 20000 });
+  await desk.waitForTimeout(1200);
+  const fileTabs2 = await desk.$$eval('.tab', (t) => t.map((x) => x.textContent.trim()));
+  note(fileTabs2.some((x) => /treatment/i.test(x)),
+    `she can open the record to write it up (${fileTabs2.join(', ')})`);
+
+  // Seeing a debt is the job; changing one is not, and the buttons for it
+  // should not be sitting there waiting for the server to refuse them.
+  const onFile = await desk.textContent('.content');
+  note(!/Take payment/i.test(onFile), 'no "Take payment" button on the file');
+
+  await desk.click('[data-nav="billing"]');
+  await desk.waitForSelector('.content', { timeout: 20000 });
+  await desk.waitForTimeout(1200);
+  const billing = await desk.textContent('.content');
+  note(/\$|invoice/i.test(billing), 'she can see the bills');
+  note(!/New invoice/i.test(billing), 'but cannot raise one');
+
+  await browser.close();
+  console.log(fails.length ? `\n${fails.length} failure(s):\n` + fails.map((f) => '  - ' + f).join('\n') : '\nall good');
+  process.exit(fails.length ? 1 : 0);
+}
+
 note(!nav.includes('billing') && !nav.includes('expenses') && !nav.includes('reports')
   && !nav.includes('stock'),
   `the money screens are not in the menu (${nav.join(', ')})`);

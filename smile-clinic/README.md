@@ -803,27 +803,36 @@ The app refuses to remove or demote the last active administrator, so a clinic c
 never lock itself out. Disabling a user immediately invalidates their sessions.
 
 
-### Appointments only
+### Limiting an account
 
-Any account can be limited to the diary: choose **Appointments only** where
-the role goes, under **Settings → Staff**. It is a restriction laid over the
-role rather than a fifth role, so it works on top of whichever one the person
-already has — including an administrator.
+Under **Settings → Staff**, where the role goes, there are two entries that
+are not roles but restrictions laid over one. They work on top of whichever
+role the person has, an administrator included, and neither can be lifted
+from inside the restricted account.
 
-Such an account can book, move and cancel appointments, find a patient or
-write down somebody who has just phoned, see which dentist is free, and send
-an appointment reminder. That is the whole list.
+**Appointments only** — the diary and nothing else. Book, move and cancel
+appointments; find a patient or write down somebody who has just phoned; see
+which dentist is free; send a reminder. That is the whole list. No money
+anywhere, no clinical record, no treatments, no reports, no stock.
 
-It cannot see **any** money. Not the balance column on the patients list, not
-the figures on a patient's file, not the billing tab, and not the dashboard —
-which is the screen everybody lands on, and which otherwise shows the day's
-takings, what is outstanding, the month's cash flow and the latest payments.
-It also cannot read the clinical record, the treatments, the reports or the
-stock cupboard, and it cannot lift its own restriction.
+**Front desk, no clinic finances** — everything a receptionist does,
+including the part a desk actually needs: **who has not paid and how much**.
+Balances, invoices, what has been paid against them, and the "Who owes us"
+report. It writes up what treatment somebody had, and reads the odontogram
+without charting it.
+
+What it does not get is the practice's own books: what was earned this month,
+what was spent, the cash flow, the latest payments, the financial summary and
+its exports. It also cannot *change* money — no raising a bill, no voiding
+one, no recording a payment.
+
+Those are two different kinds of money and the distinction is the point. A
+desk chasing a debt has to know the debt; what the practice itself is making
+is not its business.
 
 The figures are **left out of what the server sends**, not hidden by the page.
 A column the page declines to draw still has the numbers sitting behind it in
-the response; this does not.
+the response; these do not.
 ---
 
 ## How the money works
