@@ -821,10 +821,14 @@ Balances, invoices, what has been paid against them, and the "Who owes us"
 report. It writes up what treatment somebody had, and reads the odontogram
 without charting it.
 
+It **takes payments**, because a patient paying at the desk is the desk's
+whole point. What it cannot do is hand money back, remove a payment once it
+is recorded, raise a bill or write one off — taking money and giving it back
+are different jobs, and the second is how a till is robbed quietly.
+
 What it does not get is the practice's own books: what was earned this month,
 what was spent, the cash flow, the latest payments, the financial summary and
-its exports. It also cannot *change* money — no raising a bill, no voiding
-one, no recording a payment.
+its exports.
 
 Those are two different kinds of money and the distinction is the point. A
 desk chasing a debt has to know the debt; what the practice itself is making

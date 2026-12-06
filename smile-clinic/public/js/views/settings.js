@@ -652,9 +652,9 @@ async function usersTab(reload) {
             + 'No balances, no invoices, no clinical notes, no reports.' },
         { role: 'front desk, no clinic finances',
           summary: 'Everything a receptionist does \u2014 the diary, the records, '
-            + 'writing up treatments, and who has not paid and how much. Not '
-            + 'what the practice earned or spent, and cannot alter a bill or '
-            + 'record a payment.' },
+            + 'writing up treatments, who has not paid and how much, and '
+            + 'taking payments. Not what the practice earned or spent, and no '
+            + 'refunds, no raising or writing off a bill.' },
       ])),
     ]),
   ]);

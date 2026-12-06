@@ -48,6 +48,8 @@ export default function register(router) {
     if (amount <= 0) throw badRequest('The amount must be greater than zero');
 
     const direction = oneOf(body, 'direction', ['in', 'refund'], { fallback: 'in' });
+    // Money going back out is not the same permission as money coming in.
+    if (direction === 'refund') requirePermission(ctx.user, 'payments:refund');
     const invoiceId = int(body, 'invoice_id');
     let patientId = int(body, 'patient_id');
     let invoice = null;

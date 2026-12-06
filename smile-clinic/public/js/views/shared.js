@@ -226,10 +226,14 @@ export function paymentDialog({ invoice, patient, onSaved }) {
       field('Date', input('paid_at', { type: 'date', value: todayISO(), required: true })),
       field('Reference', input('reference', { placeholder: t('Receipt or transaction no.') })),
     ]),
-    invoice ? field('Type', select('direction', [
-      { value: 'in', label: t('Payment received') },
-      { value: 'refund', label: t('Refund to patient') },
-    ], 'in')) : null,
+    // Only offered to somebody allowed to hand money back. For everybody
+    // else there is one kind of payment and no choice to make.
+    invoice && can('payments:refund')
+      ? field('Type', select('direction', [
+        { value: 'in', label: t('Payment received') },
+        { value: 'refund', label: t('Refund to patient') },
+      ], 'in'))
+      : null,
     field('Notes', input('notes', { maxlength: 300 })),
   ]);
 

@@ -98,8 +98,19 @@ if (ROLE === 'no_books') {
 
   // Seeing a debt is the job; changing one is not, and the buttons for it
   // should not be sitting there waiting for the server to refuse them.
-  const onFile = await desk.textContent('.content');
-  note(!/Take payment/i.test(onFile), 'no "Take payment" button on the file');
+  // The file's actions sit in the top bar, not in the page body.
+  const onFile = await desk.textContent('body');
+  note(/Take payment/i.test(onFile), 'she can take a payment at the desk');
+
+  // And the dialog offers one kind of payment: money coming in.
+  await desk.click('button:has-text("Take payment")');
+  await desk.waitForSelector('.modal', { timeout: 15000 });
+  await desk.waitForTimeout(600);
+  const dialog = await desk.textContent('.modal');
+  note(/Amount|Method/i.test(dialog), 'the payment dialog opens');
+  note(!/Refund to patient/i.test(dialog), 'with no way to hand money back');
+  await desk.keyboard.press('Escape');
+  await desk.waitForTimeout(500);
 
   await desk.click('[data-nav="billing"]');
   await desk.waitForSelector('.content', { timeout: 20000 });
@@ -107,6 +118,8 @@ if (ROLE === 'no_books') {
   const billing = await desk.textContent('.content');
   note(/\$|invoice/i.test(billing), 'she can see the bills');
   note(!/New invoice/i.test(billing), 'but cannot raise one');
+
+
 
   await browser.close();
   console.log(fails.length ? `\n${fails.length} failure(s):\n` + fails.map((f) => '  - ' + f).join('\n') : '\nall good');

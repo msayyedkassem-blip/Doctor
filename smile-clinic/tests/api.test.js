@@ -1738,12 +1738,36 @@ describe('a front desk kept out of the clinic finances', () => {
     assert.deepEqual(home.body.revenue_series, [], 'the cash flow was sent');
   });
 
-  test('and it cannot change what anybody owes', async () => {
-    assert.equal((await post('/api/payments', {
+  test('it can take the money a patient hands over', async () => {
+    const paid = await post('/api/payments', {
       patient_id: patientId, invoice_id: invoiceId,
-      amount_cents: 40000, method: 'cash',
-    }, { as: 'fd' })).status, 403, 'it recorded a payment');
+      amount: 150, method: 'cash',
+    }, { as: 'fd' });
+    assert.equal(paid.status, 201, JSON.stringify(paid.body));
 
+    // And the debt it can see goes down by what it took.
+    const after = await get(`/api/patients/${patientId}`, { as: 'fd' });
+    assert.equal(after.body.patient.balance_cents, 25000);
+  });
+
+  test('but not hand money back, or make a payment vanish', async () => {
+    const refund = await post('/api/payments', {
+      patient_id: patientId, invoice_id: invoiceId,
+      amount: 100, method: 'cash', direction: 'refund',
+    }, { as: 'fd' });
+    assert.equal(refund.status, 403, 'it refunded money to a patient');
+
+    const payments = await get(`/api/payments?patient_id=${patientId}`, { as: 'fd' });
+    const mine = payments.body.payments[0];
+    assert.equal((await del(`/api/payments/${mine.id}`, { as: 'fd' })).status, 403,
+      'it deleted a payment it had taken');
+
+    // Nothing moved.
+    const after = await get(`/api/patients/${patientId}`, { as: 'fd' });
+    assert.equal(after.body.patient.balance_cents, 25000);
+  });
+
+  test('and it cannot raise or write off a bill', async () => {
     assert.equal((await post(`/api/invoices/${invoiceId}/void`,
       { reason: 'nope' }, { as: 'fd' })).status, 403, 'it voided a bill');
 
@@ -1751,10 +1775,6 @@ describe('a front desk kept out of the clinic finances', () => {
       patient_id: patientId,
       items: [{ description: 'x', quantity: 1, unit_price: 1 }],
     }, { as: 'fd' })).status, 403, 'it raised a bill');
-
-    // And the debt is still the debt.
-    const after = await get(`/api/patients/${patientId}`, { as: 'fd' });
-    assert.equal(after.body.patient.balance_cents, 40000);
   });
 
   test('it cannot lift its own restriction either', async () => {

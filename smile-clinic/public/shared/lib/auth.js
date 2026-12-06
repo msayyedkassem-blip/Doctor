@@ -161,7 +161,7 @@ const ALL_PERMISSIONS = [
   'treatments:read', 'treatments:write',
   'procedures:read', 'procedures:write',
   'invoices:read', 'invoices:write', 'invoices:void',
-  'payments:read', 'payments:write', 'payments:delete',
+  'payments:read', 'payments:write', 'payments:refund', 'payments:delete',
   'expenses:read', 'expenses:write',
   'reports:read', 'reports:financial',
   'messages:read', 'messages:write', 'messages:manage',
@@ -179,13 +179,18 @@ const ALL_PERMISSIONS = [
  * the practice itself earned this month, what it spent, and whether it is up
  * or down are a different question, and not the desk's.
  *
- * Changing anything about money is also out: this is an account that reads a
- * balance, not one that writes one off.
+ * It takes payments, because a patient paying at the desk is the desk's
+ * whole point. What it cannot do is write a debt off, hand money back, or
+ * remove a payment once it is recorded.
  */
 const THE_BOOKS = new Set([
   'expenses:read', 'expenses:write',
   'invoices:write', 'invoices:void',
-  'payments:write', 'payments:delete',
+  // Taking money and giving it back are different jobs. A desk takes the
+  // cash a patient hands over and writes it down; handing money back, or
+  // making a payment disappear afterwards, is how a till is robbed quietly,
+  // and stays with whoever keeps the books.
+  'payments:refund', 'payments:delete',
   'reports:financial',
 ]);
 
