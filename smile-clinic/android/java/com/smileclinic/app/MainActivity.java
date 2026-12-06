@@ -27,6 +27,8 @@ import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceResponse;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -73,6 +75,11 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private AssetServer assetServer;
     private boolean showingError = false;
+
+    /** The page waiting for the file somebody is choosing, and where to put it. */
+    private ValueCallback<Uri[]> pendingFiles;
+    private Uri cameraTarget;
+    private static final int PICK_FILE = 4201;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -343,6 +350,48 @@ public class MainActivity extends Activity {
 
         final boolean local = server.startsWith(AssetServer.ORIGIN);
 
+        /*
+         * Without this, every file input in the app does nothing at all.
+         *
+         * A WebView does not open a file chooser by itself: tapping the input
+         * calls this, and if the app has not overridden it the tap is simply
+         * swallowed. That silently disabled "Restore a backup file" — the way
+         * a new phone is meant to be given the clinic's records — and adding
+         * an x-ray or a photograph to a patient, which is the same input.
+         */
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                // A chooser left waiting is an input that never works again,
+                // so whatever happens the previous one is answered first.
+                if (pendingFiles != null) pendingFiles.onReceiveValue(null);
+                pendingFiles = callback;
+                cameraTarget = null;
+
+                Intent pick = params.createIntent();
+                // A dentist photographing a tooth should not have to leave the
+                // app, find the camera, take the picture and come back for it.
+                Intent camera = SavedFile.wantsImages(params.getAcceptTypes())
+                        ? cameraIntent() : null;
+
+                Intent chooser = Intent.createChooser(pick, "Choose a file");
+                if (camera != null) {
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+                }
+                try {
+                    startActivityForResult(chooser, PICK_FILE);
+                } catch (ActivityNotFoundException e) {
+                    pendingFiles = null;
+                    callback.onReceiveValue(null);
+                    Toast.makeText(MainActivity.this,
+                            "This phone has nothing to choose files with.",
+                            Toast.LENGTH_LONG).show();
+                }
+                return true;
+            }
+        });
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view,
@@ -420,6 +469,84 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(container);
         web.loadUrl(server);
+    }
+
+    /**
+     * Somewhere for the camera to put the picture, and an intent to take one.
+     *
+     * The file goes into the phone's own Pictures folder through MediaStore,
+     * which needs no permission and hands back a uri the camera app may write
+     * to. Below Android 10 there is no such uri without a content provider,
+     * so the camera is simply not offered and the gallery still is.
+     */
+    private Intent cameraIntent() {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME,
+                    "clinic-" + System.currentTimeMillis() + ".jpg");
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            cameraTarget = getContentResolver().insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (cameraTarget == null) return null;
+
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraTarget);
+            camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            // Nothing to take the picture with: offer the gallery alone.
+            if (camera.resolveActivity(getPackageManager()) == null) {
+                getContentResolver().delete(cameraTarget, null, null);
+                cameraTarget = null;
+                return null;
+            }
+            return camera;
+        } catch (Exception e) {
+            cameraTarget = null;
+            return null;
+        }
+    }
+
+    /**
+     * The chosen file, on its way back to the page.
+     *
+     * The one rule here is that the callback is always answered. A file input
+     * whose callback is dropped — because somebody pressed back, or because
+     * something threw — stays broken until the app is restarted, with no sign
+     * of why.
+     */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != PICK_FILE) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        ValueCallback<Uri[]> callback = pendingFiles;
+        Uri shot = cameraTarget;
+        pendingFiles = null;
+        cameraTarget = null;
+        if (callback == null) return;
+
+        Uri[] chosen = null;
+        if (resultCode == RESULT_OK) {
+            if (data == null || (data.getData() == null && data.getClipData() == null)) {
+                // The camera wrote into the file we gave it and tells us nothing.
+                if (shot != null) chosen = new Uri[] { shot };
+            } else if (data.getClipData() != null) {
+                int n = data.getClipData().getItemCount();
+                chosen = new Uri[n];
+                for (int i = 0; i < n; i += 1) {
+                    chosen[i] = data.getClipData().getItemAt(i).getUri();
+                }
+            } else {
+                chosen = new Uri[] { data.getData() };
+            }
+        }
+
+        // Nothing was chosen, so the picture we made room for is not wanted.
+        if (chosen == null && shot != null) {
+            try { getContentResolver().delete(shot, null, null); } catch (Exception e) { /* gone */ }
+        }
+        callback.onReceiveValue(chosen);
     }
 
     /**

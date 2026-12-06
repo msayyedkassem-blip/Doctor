@@ -1043,7 +1043,13 @@ async function storageCard() {
     // Restoring replaces everything, so it is a file picker the person has to
     // choose a file in, plus a confirmation, rather than a single button.
     const picker = el('input', {
-      type: 'file', accept: '.db,application/x-sqlite3,application/octet-stream',
+      type: 'file',
+      // No accept filter on purpose. Android decides what a file is from
+      // whatever handed it over, and a backup that arrived through WhatsApp
+      // is as likely to be typed as plain bytes, or as nothing at all, as it
+      // is to be called a database — and anything the filter does not name is
+      // shown greyed out and cannot be chosen. The file is checked by reading
+      // it instead, which is the only reliable test and is done anyway.
       style: { display: 'none' },
       onChange: async (event) => {
         const file = event.target.files?.[0];

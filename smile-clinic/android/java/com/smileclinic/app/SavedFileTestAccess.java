@@ -14,4 +14,6 @@ public final class SavedFileTestAccess {
     public static String quote(String value) { return SavedFile.quote(value); }
 
     public static String mimeFor(String name) { return SavedFile.mimeFor(name); }
+
+    public static boolean wantsImages(String[] types) { return SavedFile.wantsImages(types); }
 }

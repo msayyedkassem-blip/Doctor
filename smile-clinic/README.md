@@ -910,6 +910,9 @@ android/              the Android app (no Gradle, no AndroidX)
   build.sh            aapt2 -> javac -> d8 -> zipalign -> apksigner
   test.sh             the parts worth testing, on a plain JVM
   dist/               the signed APK
+                      A WebView is not a browser: a file chooser and a
+                      download both do nothing unless the app implements
+                      them. tests/android.test.js checks they are there.
 windows/              double-click files for a Windows PC — each one a few
                       lines calling scripts/windows.js, because batch cannot
                       be tested and this way the logic can be
@@ -930,6 +933,7 @@ tests/
   messaging.test.js   template rendering and phone normalisation
   network.test.js     address detection across platforms and edge cases
   windows.test.js     starting with Windows, without a Windows machine
+  android.test.js     what the APK must provide for the web app to work
   assistant.test.js   the front desk assistant, with the model stubbed out
   licence.test.js     signing, expiry, device limits, tampering
   sync.test.js        two real databases, edited apart, made to agree

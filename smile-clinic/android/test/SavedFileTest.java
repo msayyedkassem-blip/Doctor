@@ -14,6 +14,10 @@ public class SavedFileTest {
         if (!ok) failures += 1;
     }
 
+    private static void checkBool(String what, boolean actual, boolean expected) {
+        check(what, String.valueOf(actual), String.valueOf(expected));
+    }
+
     public static void main(String[] args) {
         // Ordinary names survive untouched.
         check("a backup file name", SavedFileTestAccess.safeName("clinic-backup-2026-10-22.db"),
@@ -40,6 +44,25 @@ public class SavedFileTest {
         check("a newline is escaped", SavedFileTestAccess.quote("a\nb"), "\"a\\u000ab\"");
         check("Arabic is escaped, not passed through",
                 SavedFileTestAccess.quote("م"), "\"\\u0645\"");
+
+        // Whether the camera is offered beside the gallery. The restore input
+        // accepts anything, and offering to photograph a database would be
+        // absurd; the image input must get the camera, or a dentist has to
+        // leave the app to take an x-ray.
+        checkBool("an image input gets the camera",
+                SavedFileTestAccess.wantsImages(new String[] { "image/*" }), true);
+        checkBool("a list including images gets it",
+                SavedFileTestAccess.wantsImages(new String[] { "image/png", "image/jpeg" }), true);
+        checkBool("an extension instead of a type",
+                SavedFileTestAccess.wantsImages(new String[] { ".JPG" }), true);
+        checkBool("the restore input does not",
+                SavedFileTestAccess.wantsImages(new String[] { "application/octet-stream" }), false);
+        checkBool("an input that accepts anything does not",
+                SavedFileTestAccess.wantsImages(new String[] { "" }), false);
+        checkBool("nothing offered at all",
+                SavedFileTestAccess.wantsImages(null), false);
+        checkBool("a null among the types is not a crash",
+                SavedFileTestAccess.wantsImages(new String[] { null, "image/*" }), true);
 
         check("a backup is a file, not text",
                 SavedFileTestAccess.mimeFor("clinic.db"), "application/octet-stream");

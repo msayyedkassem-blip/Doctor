@@ -46,6 +46,23 @@ final class SavedFile {
         return out.append('"').toString();
     }
 
+    /**
+     * Whether the file input that opened the chooser is after pictures, and
+     * so whether the camera is worth offering beside the gallery.
+     */
+    static boolean wantsImages(String[] acceptTypes) {
+        if (acceptTypes == null) return false;
+        for (String type : acceptTypes) {
+            if (type == null) continue;
+            String t = type.trim().toLowerCase();
+            if (t.startsWith("image/")) return true;
+            // A few pickers hand over extensions rather than media types.
+            if (t.equals(".jpg") || t.equals(".jpeg") || t.equals(".png")
+                || t.equals(".webp")) return true;
+        }
+        return false;
+    }
+
     static String mimeFor(String name) {
         String lower = name.toLowerCase();
         if (lower.endsWith(".csv")) return "text/csv";
