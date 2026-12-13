@@ -45,6 +45,37 @@ export function randomToken() {
   return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/**
+ * The alphabet of a password somebody has to read off a screen and type.
+ *
+ * No I, no O, no 0, no 1: in a console window those are the same two or
+ * three shapes, and the person squinting at them is a dentist copying a
+ * password into a phone. Capitals only, so there is no case to get wrong
+ * either, and letters and digits only, so nothing needs the symbol layer of
+ * a phone keyboard.
+ *
+ * It comes to exactly thirty-two characters, which is the other reason for
+ * this particular list: each one is then worth five bits and the pick below
+ * can mask rather than take a remainder, so no character is likelier than
+ * any other.
+ */
+const READABLE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/**
+ * A first-run password a person can actually copy.
+ *
+ * It replaced eight characters of base64url, which mixed case and could hand
+ * somebody `lI1` or `O0` to tell apart by eye. Ten of these is about fifty
+ * bits, which is far more than enough for a password that exists to be
+ * changed on the way in, and it survives being written on paper.
+ */
+export function readablePassword(length = 10) {
+  const bytes = crypto().randomBytes(length);
+  let out = '';
+  for (const byte of bytes) out += READABLE[byte & 31];
+  return out;
+}
+
 export async function sha256Hex(text) {
   return toHex(await crypto().sha256(text));
 }

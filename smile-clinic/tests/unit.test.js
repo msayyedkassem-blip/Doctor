@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readablePassword } from '../server/lib/crypto.js';
 import fs from 'node:fs';
 
 import { lineTotal, invoiceTotals, taxOn, sumCents, netPaid, statusFromBalance } from '../server/lib/money.js';
@@ -255,4 +256,52 @@ describe('the Windows launchers', () => {
         `${unterminated.length} line(s) end with a bare newline: ${unterminated[0]}`);
     });
   }
+});
+
+describe('the password a new clinic prints once', () => {
+  test('it holds nothing anybody has to tell apart by eye', () => {
+    // The old one was base64url, which could hand a dentist lI1 or O0 to
+    // read off a console window and type into a phone.
+    const together = Array.from({ length: 200 }, () => readablePassword()).join('');
+    for (const confusable of ['I', 'O', '0', '1']) {
+      assert.ok(!together.includes(confusable),
+        `${confusable} is in there, and it is one of the shapes nobody can read`);
+    }
+    assert.match(together, /^[A-Z2-9]+$/,
+      'capitals and digits only: no case to get wrong, no symbol layer to find');
+  });
+
+  test('it is long enough to be a password and short enough to copy', () => {
+    const password = readablePassword();
+    assert.equal(password.length, 10);
+    // The app refuses anything under 8 everywhere else; the one it invents
+    // for itself must not be the exception.
+    assert.ok(password.length >= 8);
+    assert.equal(readablePassword(16).length, 16);
+  });
+
+  test('no character is likelier than any other', () => {
+    // The alphabet is 32 long so the byte can be masked instead of taken
+    // modulo. Taking a remainder of a 256-value byte by, say, 31 would make
+    // the first few characters turn up noticeably more often, and this is
+    // the test that would have caught it.
+    const counts = new Map();
+    const draws = 32 * 400;
+    for (const letter of readablePassword(draws)) {
+      counts.set(letter, (counts.get(letter) || 0) + 1);
+    }
+    assert.equal(counts.size, 32, 'some characters never came up at all');
+    const expected = draws / 32;
+    for (const [letter, seen] of counts) {
+      // Generous bounds: this is checking for a skew of the kind a modulo
+      // introduces, not for a perfect distribution.
+      assert.ok(seen > expected * 0.6 && seen < expected * 1.4,
+        `${letter} came up ${seen} times, expected about ${expected}`);
+    }
+  });
+
+  test('two clinics do not get the same one', () => {
+    const seen = new Set(Array.from({ length: 500 }, () => readablePassword()));
+    assert.equal(seen.size, 500);
+  });
 });

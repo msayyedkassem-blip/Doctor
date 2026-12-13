@@ -2,7 +2,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sha256Hex } from './lib/crypto.js';
+import { sha256Hex, readablePassword } from './lib/crypto.js';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { q } from './db.js';
@@ -209,7 +209,7 @@ function loadLicencePublicKey() {
 async function ensureFirstAdmin() {
   const count = q.get('SELECT COUNT(*) AS n FROM users').n;
   if (count > 0) return;
-  const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(6).toString('base64url');
+  const password = process.env.ADMIN_PASSWORD || readablePassword();
   const email = process.env.ADMIN_EMAIL || 'admin@clinic.local';
   const now = new Date().toISOString();
   insert('users', {
