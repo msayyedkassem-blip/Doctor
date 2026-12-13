@@ -90,8 +90,17 @@ export function version(root = ROOT) {
   return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 }
 
+/**
+ * Plain, lowercase, hyphenated — no spaces and no brackets.
+ *
+ * The name has to survive a browser, a phone, a chat app and a Downloads
+ * folder without any of them deciding to rewrite it. A space or a bracket
+ * invites exactly that, and a name that arrives without its .zip on the end
+ * leaves Windows with nothing to open it with. The folder inside the archive
+ * is still "Smile Clinic", which is the part anybody reads.
+ */
 export function zipName(root = ROOT) {
-  return `Smile Clinic ${version(root)} (Windows).zip`;
+  return `smile-clinic-${version(root)}-windows.zip`;
 }
 
 /**

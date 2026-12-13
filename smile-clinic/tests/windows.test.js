@@ -461,8 +461,12 @@ describe('the zip a clinic downloads', () => {
     assert.ok(text.split('\n').length < 30, 'nobody reads a long one');
   });
 
-  test('the zip is named after the version in it', () => {
-    assert.match(zipName(), /^Smile Clinic \d+\.\d+\.\d+ \(Windows\)\.zip$/);
+  test('the zip is named after the version, plainly', () => {
+    // No spaces, no brackets: the name has to get through a browser, a phone
+    // and a chat app without being rewritten, and a name that loses its .zip
+    // leaves Windows with nothing to open it with.
+    assert.match(zipName(), /^smile-clinic-\d+\.\d+\.\d+-windows\.zip$/);
+    assert.ok(!/[\s()]/.test(zipName()), 'a space or a bracket invites mangling');
   });
 
   test('packaging fails loudly if something it needs has moved', () => {
